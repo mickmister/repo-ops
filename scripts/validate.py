@@ -107,11 +107,21 @@ def workflow(doc):
     need(len(steps) == 3, "Unexpected privileged steps")
     need(steps[0]["uses"] == CHECKOUT and steps[0]["with"] == {"ref": "${{ github.sha }}", "persist-credentials": "false"}, "Checkout safety")
     need(steps[1]["run"] == "python3 scripts/preflight.py", "Mandatory post-approval preflight")
-    for key in ("REPO_OPS_ENABLED", "GH_READ_TOKEN", "PULUMI_BACKEND_URL", "PULUMI_STACK", "AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "PULUMI_CONFIG_PASSPHRASE", "GITHUB_TOKEN"):
+    for key in ("REPO_OPS_ENABLED", "GH_READ_TOKEN", "PULUMI_BACKEND_URL", "PULUMI_STACK", "R2_ACCOUNT_ID", "AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "PULUMI_CONFIG_PASSPHRASE", "GITHUB_TOKEN"):
         need(key in steps[1]["env"], "Preflight input absent")
     need(steps[2]["uses"] == PULUMI, "Official action pin")
     need(steps[2]["with"] == {"command": "up", "pulumi-version": "3.153.1", "cloud-url": "${{ vars.PULUMI_BACKEND_URL }}", "stack-name": "${{ vars.PULUMI_STACK }}", "upsert": "false", "refresh": "true", "comment-on-pr": "false", "comment-on-summary": "false"}, "Fail-closed apply options")
     need(steps[2]["env"]["GITHUB_TOKEN"] == "${{ secrets.REPO_OPS_PAT }}", "User authorized credential required")
+    # Both consumers use the same canonical URL; never reconstruct an endpoint.
+    for step in steps[1:]:
+        for key, value in {
+            "PULUMI_BACKEND_URL": "${{ vars.PULUMI_BACKEND_URL }}",
+            "R2_ACCOUNT_ID": "${{ vars.R2_ACCOUNT_ID }}",
+            "AWS_REGION": "auto",
+            "AWS_ACCESS_KEY_ID": "${{ secrets.STATE_ACCESS_KEY_ID }}",
+            "AWS_SECRET_ACCESS_KEY": "${{ secrets.STATE_SECRET_ACCESS_KEY }}",
+        }.items():
+            need(step["env"].get(key) == value, "Canonical R2 wiring changed")
 
 
 def main():

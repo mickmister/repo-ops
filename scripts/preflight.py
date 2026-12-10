@@ -29,15 +29,42 @@ def check_inputs(env):
         raise ValueError("Rejected API endpoint")
     if not re.fullmatch(r"[0-9a-f]{40}", require("GITHUB_SHA")):
         raise ValueError("Invalid commit SHA")
-    url = urllib.parse.urlsplit(require("PULUMI_BACKEND_URL"))
-    if url.scheme != "s3" or not url.netloc or url.username or url.password or url.fragment:
-        raise ValueError("An explicit S3 backend is required")
-    # This foundation intentionally supports AWS S3 only. No arbitrary endpoints.
-    if url.query or not url.path.strip("/") or ".." in url.path.split("/"):
-        raise ValueError("Use s3://bucket/private-prefix without query parameters")
+    account = require("R2_ACCOUNT_ID")
+    if not re.fullmatch(r"[0-9a-f]{32}", account):
+        raise ValueError("Invalid R2 account ID")
+    raw = require("PULUMI_BACKEND_URL")
+    # Reject normalization by urlsplit (controls/whitespace), escaped paths,
+    # ports, userinfo and ambiguous bucket/prefix spellings before parsing.
+    if not re.fullmatch(
+        r"s3://[a-z0-9][a-z0-9-]{1,61}[a-z0-9]/"
+        r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\?[^\s#]+", raw, flags=re.ASCII
+    ):
+        raise ValueError("Use an explicit R2 bucket/private-prefix URL")
+    url = urllib.parse.urlsplit(raw)
+    if url.netloc.startswith("xn--") or url.netloc.endswith(("-s3alias", "--ol-s3")):
+        raise ValueError("Invalid bucket name")
+    pairs = urllib.parse.parse_qsl(url.query, keep_blank_values=True, strict_parsing=True)
+    expected = {
+        "region": "auto",
+        "endpoint": f"https://{account}.r2.cloudflarestorage.com",
+        # go-cloud v0.37.0 defaults to SDK v1; this is its actual option name.
+        "s3ForcePathStyle": "true",
+    }
+    if len(pairs) != len(expected) or dict(pairs) != expected:
+        raise ValueError("Use only the required R2 endpoint, region and path-style parameters")
+    # Only literal parameter names/values or standard percent-encoding of the
+    # endpoint are accepted. No encoded keys, double decoding or URL confusion.
+    for part in url.query.split("&"):
+        key, value = part.split("=", 1)
+        if key not in expected or value not in (
+            expected[key], urllib.parse.quote(expected[key], safe="")
+        ):
+            raise ValueError("Noncanonical backend query encoding")
+    if require("AWS_REGION") != "auto":
+        raise ValueError("R2 requires region auto")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", require("PULUMI_STACK")):
         raise ValueError("Use an existing, unqualified DIY stack name")
-    for key in ("AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
+    for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
                 "PULUMI_CONFIG_PASSPHRASE", "GITHUB_TOKEN", "GH_READ_TOKEN"):
         require(key)
 

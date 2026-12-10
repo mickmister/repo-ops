@@ -26,7 +26,7 @@ Leave `REPO_OPS_ENABLED` unset or `false`. The parent/operator creates the publi
    is NOT environment approval. Never add `pull_request_target` or an admin PR
    preview. A malicious merged workflow can use privileged credentials after
    approval: owner review of workflow/script changes is the trust boundary.
-4. Provision private versioned state storage externally as below, then initialize
+4. Provision dedicated private R2 state storage externally as below, then initialize
    an existing stack. Create a dedicated expiring PAT. Configure environment
    inputs below. Confirm an unapproved deployment cannot reach secrets.
 5. Only after all gates and backup/credential tests pass, set the **repository**
@@ -44,64 +44,86 @@ restore it immediately, and re-run validation. Do not add permanent agent bypass
 
 ## 2. State backend and exact inputs
 
-**Provisional implemented baseline: AWS S3 with static runtime credentials, no
-custom endpoint. This is not a user-selected storage provider.** No AWS account,
-storage provider, or bucket has been supplied or selected. Owner selection remains
-required input before enabling; the AWS instructions below apply only if the owner
-chooses AWS S3. If a different S3-compatible provider is chosen, adapt and verify
-endpoint/credential support first. This version
-explicitly rejects all backend query parameters, so S3-compatible custom endpoints
-are **not supported yet**. Do not silently point it at MinIO/R2/etc. A future change
-must verify Pulumi's supported `endpoint`/path-style/TLS options for this CLI and
-update preflight, tests, IAM, and documentation together. No credentials in URLs.
+**Selected backend: Cloudflare R2, accessed through its S3-compatible API.**
+No real account, bucket or key has been supplied; nothing provisions them here.
+The owner must supply the R2 account ID, dedicated bucket and private prefix.
+This implementation supports only the **default global jurisdiction endpoint**.
+If EU/FedRAMP jurisdiction is required, stop: those endpoint variants are rejected
+and need a separately reviewed compatibility/validation change before use.
 
-Externally create a dedicated bucket (or dedicated private prefix) with public
-access blocked, versioning enabled, TLS-only access, server-side encryption,
-restricted administrators and backup retention. Use a URL such as
-`s3://YOUR-STATE-BUCKET/private/repo-ops` (not a real default). Keep **all** Pulumi
-metadata/locks/history under this prefix and separate from reporting data/public
-artifacts. Never use a public reporting bucket/prefix or broad object writer role.
-Grant a dedicated state credential `s3:ListBucket` scoped to that prefix (including
-its `.pulumi` subtree), `GetBucketLocation` if needed, and `GetObject`, `PutObject`,
-`DeleteObject` under the prefix. Delete is needed for normal lock release. Add KMS
-permissions only if required by chosen encryption. Validate actual least privilege
-in the chosen AWS account; this repository does not claim a tested IAM policy.
-Keep version deletion/restoration privileges with a separate recovery operator.
+Outside this stack, create a **dedicated private bucket**, not a shared prefix in
+reporting/artifact storage. Keep **r2.dev public access and custom-domain public
+access OFF**. Restrict account administrators. In Cloudflare R2's API token setup,
+choose **Object Read & Write**, scoped to **only this bucket**; save the resulting
+S3 **Access Key ID** and **Secret Access Key** securely. Do not use account Admin
+credentials or a Cloudflare management bearer token as the secret key. This is
+bucket-level scope, **not prefix-level scope**. Object listing, reading, writing
+and deleting must all work, including `.pulumi` lock/history/checkpoint keys under
+the prefix. Delete is essential for lock release. Do not configure retention rules
+that prevent lock deletion (or lifecycle expiry that silently deletes state).
+R2's S3 API does **not** support Get/PutBucketVersioning, AWS Object Lock, ACLs or
+AWS IAM bucket policies. Do not follow AWS versioning/IAM/KMS/OIDC provisioning
+recipes. See Cloudflare's official compatibility and token instructions:
+https://developers.cloudflare.com/r2/api/s3/api/ and
+https://developers.cloudflare.com/r2/api/tokens/ .
+
+Set one canonical URL (illustration only; replace the synthetic account and bucket):
+
+```text
+s3://repo-ops-state/private/repo-ops?region=auto&endpoint=https%3A%2F%2F0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com&s3ForcePathStyle=true
+```
+
+Set `R2_ACCOUNT_ID=0123456789abcdef0123456789abcdef` separately to the actual
+32-character lowercase hexadecimal account ID. Preflight binds the endpoint to
+that input; changing the URL alone cannot substitute another account. Use a
+3–63-character lowercase alphanumeric/hyphen bucket name, starting/ending in an
+alphanumeric character; prefix segments use only letters, digits, `_` and `-`.
+No dots, empty segments, trailing slash, escapes or traversal in bucket/prefix.
+All three query parameters are required, with no duplicates or extra parameters.
+Endpoint value may be literal `https://...` or percent-encoded as shown (quote the
+entire URL in a shell); no double encoding. SDK v1 is the pinned driver's default;
+no `awssdk` parameter is needed or allowed. `s3ForcePathStyle=true` is the supported
+v1 option, not the newer `usePathStyle` spelling. See source evidence in
+[docs/verification.md](docs/verification.md). The URL is used unchanged by both
+preflight and the Pulumi action; no second endpoint builder exists.
 
 Git is for reviewed desired state, **not Pulumi state**. Checkpoints include IDs,
 private inventory and sensitive metadata even when secret values are encrypted.
-S3 gives Pulumi DIY locking, checkpoint/history and independent version recovery;
-Git offers neither equivalent concurrent update locks nor safe private state in
-this public repo. Do not commit/export state, private stack configs, saved plans,
-logs or inventories; do not upload them as Actions artifacts. Ignore rules are a
-backstop, not a secret scanner. Pulumi Cloud tokens are not needed.
+Pulumi DIY locking/history/backups are stored in this same bucket: they are **not
+an independent backup**, nor proof of tested R2 locking/recovery. Maintain private
+off-bucket exports as described in section 5. Never commit state, private stack
+configs, saved plans, logs or inventories, or upload them as Actions artifacts.
+Ignore rules are only a backstop. Pulumi Cloud tokens are not needed.
 
 Configure these names exactly:
 
 | Location | Name | Value |
 | --- | --- | --- |
 | Repository variable | `REPO_OPS_ENABLED` | unset/`false` until fully bootstrapped, then `true` |
-| Environment variable | `PULUMI_BACKEND_URL` | explicit `s3://bucket/private-prefix`, no query |
+| Environment variable | `PULUMI_BACKEND_URL` | exact R2 URL above with actual bucket/prefix/account |
 | Environment variable | `PULUMI_STACK` | existing unqualified DIY stack, e.g. `prod` |
-| Environment variable | `AWS_REGION` | actual state bucket region |
-| Environment secret | `STATE_ACCESS_KEY_ID` | dedicated prefix-scoped S3 access key |
+| Environment variable | `R2_ACCOUNT_ID` | actual 32-character lowercase hex account ID; global endpoint only |
+| Workflow constant / local runtime | `AWS_REGION` | `auto`; not a GitHub variable, hardcoded in both workflow steps |
+| Environment secret | `STATE_ACCESS_KEY_ID` | dedicated bucket-scoped R2 S3 Access Key ID |
 | Environment secret | `STATE_SECRET_ACCESS_KEY` | corresponding secret |
 | Environment secret | `PULUMI_CONFIG_PASSPHRASE` | nonempty high-entropy encryption passphrase; escrow offline |
 | Environment secret | `REPO_OPS_PAT` | dedicated expiring user-authorized fine-grained PAT |
 
-Static long-lived AWS key pairs are the baseline; session credentials are not wired
-in this version. Optional future AWS OIDC must add `id-token: write` only to this
-environment-gated job, use a pinned official AWS credentials action, restrict trust
-to `repo:mickmister/repo-ops:environment:repo-ops-admin` with audience
-`sts.amazonaws.com`, and retain the exact-main guards/environment branch rules.
-Do not enable OIDC without testing trust/role policies; nothing here assumes it.
+Existing secret names are retained: `STATE_ACCESS_KEY_ID` maps to runtime
+`AWS_ACCESS_KEY_ID`; `STATE_SECRET_ACCESS_KEY` maps to `AWS_SECRET_ACCESS_KEY`.
+These are **R2 S3 API keys**, not AWS account keys or management bearer tokens.
+No session token, AWS OIDC role, Cloudflare provider or management API is wired.
+Rotate keys through the owner, test the replacement before revoking the old pair,
+and keep these credentials only in `repo-ops-admin` (plus owner secure storage).
 
 Install **Pulumi CLI 3.153.1** from its official release, verify its platform archive
 against `pulumi-3.153.1-checksums.txt` obtained from that release, and install the
 GitHub resource plugin `6.6.0`. Do not download/install an unpinned latest CLI.
 On the owner's trusted workstation only, supply runtime variables through a secure
 credential manager (no inline secret values in shell history, no shell tracing).
-With `PULUMI_BACKEND_URL`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`,
+Use an isolated local AWS configuration (no inherited profile/session token or
+custom endpoint overrides). Set `AWS_REGION=auto`. With `R2_ACCOUNT_ID`,
+`PULUMI_BACKEND_URL`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY`, and `PULUMI_CONFIG_PASSPHRASE` already exported:
 
 ```sh
@@ -119,6 +141,17 @@ has been performed. If the wrong backend/passphrase/stack is supplied, stop. CI'
 `upsert: false` uses select-only and must fail if the stack is absent; it never
 creates a stack or defaults to Cloud. Preflight rejects missing/blank credentials,
 passphrase, backend, region or stack before the action starts.
+
+**Remaining live storage gate (owner only, before enable):** with actual
+bucket-scoped keys on the trusted workstation, verify login and select/init of a
+separate disposable stack, successful synthetic state writes and list/read/export,
+then deletion/lock release. Verify the private endpoint/account and absence of
+public r2.dev/custom-domain access. In a controlled disposable operation verify
+that a second writer is blocked by the lock and normal completion releases it;
+never test contention against production or force-unlock an active writer.
+Rehearse off-bucket export/import/restore per section 5, retaining evidence
+privately. No local validation here proves those remote behaviors. Bootstrap,
+key setup and all such writes are pending operator actions, not automatic CI steps.
 
 ## 3. PAT and creation proof
 
@@ -268,15 +301,29 @@ backend/stack exposes real changes. CI applies with refresh too, and may reconci
 drift according to declarations; inspect unexpected drift before approval. There
 is no unattended scheduled privileged drift job.
 
-For state damage: disable applies, stop all writers, preserve current S3 versions
-and history, identify the matching checkpoint using Pulumi stack history and bucket
-version history, and restore only under an owner incident plan. Use private local
-`pulumi stack export`/`import` or restore a known-good object version as appropriate,
-with backup and schema/lineage checks. Never publish exports. Locks/history alone
-are not a backup: test bucket-version restore and passphrase escrow separately.
-State restoration does not restore GitHub contents/settings; refresh and inspect
-preview before resuming. Missing passphrase requires escrow recovery, not resetting
-the stack.
+**Independent backup, owner operated (no new service):** before adoption, before
+each risky update, and after each successful update, use the pinned CLI on a trusted
+workstation to run `pulumi stack export --stack prod --file /PRIVATE/OFF-BUCKET/prod-TIMESTAMP.json`
+against the exact canonical URL. Use a private encrypted local disk/removable
+backup, outside this repo and outside R2; permissions owner-only, not a synced public
+folder. Do not use `--show-secrets`. Record project/stack/lineage, timestamp, source
+SHA, CLI version and checksum privately; preserve private stack configuration and
+escrow the passphrase separately. Keep multiple dated copies and an offline copy;
+verify readability/checksums and rehearse recovery before enabling. CI deliberately
+does not publish exports; this backup cadence is an owner responsibility.
+
+For state damage: disable applies, stop all writers, preserve a private export of
+current state and surviving R2 history before changing anything. There is no R2
+bucket-version recovery to rely on. On the trusted workstation, select the exact
+backend/project/stack and verify the known-good off-bucket export's checksum,
+lineage and passphrase. Owner-only `pulumi stack import --stack prod --file /PRIVATE/OFF-BUCKET/prod-TIMESTAMP.json`
+is a real state write: review first, preserve the pre-import copy, and rehearse with
+a separate disposable stack before any production incident. Then inspect refresh
+and preview carefully before resuming approved updates. Restoring a checkpoint does
+not undo GitHub changes; reconcile deliberately, never blindly destroy/recreate.
+Loss of the bucket/stack requires a separate owner-reviewed stack recreation and
+import procedure. Missing passphrase requires escrow recovery, not resetting the
+stack. Local tests have not established remote export/import/restore or locking.
 
 Resource removal is intentionally blocked by protect, including replacement.
 To retire: explicit owner-reviewed PR decides archive versus delete, revokes only

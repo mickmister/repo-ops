@@ -64,9 +64,25 @@ GitHub/S3. It deliberately supports only the initial provider-only fixture and i
 not part of adoption validation. See `docs/verification.md` for evidence and limits.
 
 **Bootstrap outside this project before enabling.** Nothing here provisions its
-own S3 bucket, token, GitHub environment, or initial repository protection.
-AWS S3 is only the implemented provisional baseline, not a user-selected provider;
-no account/provider/bucket has been selected. Private repositories remain in scope
+own R2 bucket, token, GitHub environment, or initial repository protection.
+**Cloudflare R2 is the selected state backend**, using its S3 API with region `auto`,
+a separately checked `R2_ACCOUNT_ID`, and one canonical `PULUMI_BACKEND_URL`:
+
+```text
+s3://repo-ops-state/private/repo-ops?region=auto&endpoint=https%3A%2F%2F0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com&s3ForcePathStyle=true
+```
+
+This is synthetic, not a supplied account/bucket. Only the global endpoint is
+supported; jurisdiction-specific endpoints need a reviewed adaptation. Retained
+`STATE_ACCESS_KEY_ID` / `STATE_SECRET_ACCESS_KEY` environment secrets map to runtime
+`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`: **bucket-scoped R2 Object Read & Write
+S3 keys**, not a Cloudflare bearer token. Use a dedicated private bucket, public
+r2.dev/custom domains OFF, separate from all reporting/artifacts. R2 has no S3 bucket
+versioning; same-bucket Pulumi history is not independent backup. The runbook covers
+owner-operated private off-bucket exports, recovery and live verification gates.
+No real R2 account, bucket, credentials or remote tests are supplied here.
+
+Private repositories remain in scope
 when their declared names/settings and public log exposure are knowingly approved;
 a separate private inventory is an option for confidential metadata.
 Read the runbook in full before supplying any credential.

@@ -15,8 +15,11 @@ class GuardTests(unittest.TestCase):
         self.env = dict(GITHUB_REPOSITORY="mickmister/repo-ops", GITHUB_REPOSITORY_OWNER="mickmister",
                         GITHUB_REF="refs/heads/main", REPO_OPS_ENABLED="true", GITHUB_EVENT_NAME="push",
                         GITHUB_API_URL="https://api.github.com", GITHUB_SHA="a" * 40,
-                        PULUMI_BACKEND_URL="s3://example/state/repo-ops", PULUMI_STACK="prod",
-                        AWS_REGION="us-east-1", AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test",
+                        PULUMI_BACKEND_URL=("s3://repo-ops-state/private/repo-ops?region=auto&"
+                                            "endpoint=https%3A%2F%2F" + "a" * 32 +
+                                            ".r2.cloudflarestorage.com&s3ForcePathStyle=true"),
+                        R2_ACCOUNT_ID="a" * 32, PULUMI_STACK="prod",
+                        AWS_REGION="auto", AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test",
                         PULUMI_CONFIG_PASSPHRASE="test", GITHUB_TOKEN="test", GH_READ_TOKEN="test")
 
     def test_current_and_manual(self):
@@ -42,6 +45,49 @@ class GuardTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 preflight.check_inputs(dict(self.env, PULUMI_BACKEND_URL=url))
 
+    def test_r2_canonical_urls(self):
+        url = self.env["PULUMI_BACKEND_URL"]
+        for candidate in (url, url.replace("https%3A%2F%2F", "https://"),
+                          url.replace("private/repo-ops", "state_1/production-2")):
+            with self.subTest(url=candidate):
+                preflight.check_inputs(dict(self.env, PULUMI_BACKEND_URL=candidate))
+
+    def test_r2_url_rejections(self):
+        url = self.env["PULUMI_BACKEND_URL"]
+        cases = [
+            url.replace("a" * 32, "b" * 32),
+            url.replace("r2.cloudflarestorage.com", "attacker.invalid"),
+            url.replace("r2.cloudflarestorage.com", "r2.cloudflarestorage.com.attacker.invalid"),
+            url.replace("https%3A", "http%3A"),
+            url.replace(".r2.", ".eu.r2."),
+            url.replace("region=auto", "region=us-east-1"),
+            url.replace("region=auto&", ""),
+            url.replace("s3ForcePathStyle=true", "s3ForcePathStyle=false"),
+            url.replace("&s3ForcePathStyle=true", ""),
+            url.replace("endpoint=", "destination="),
+            url.replace("repo-ops-state", "UPPERCASE"),
+            url.replace("repo-ops-state", "ab"),
+            url.replace("repo-ops-state", "bucket.example"),
+            url.replace("repo-ops-state", "u:p@bucket"),
+            url.replace("repo-ops-state", "bucket:443"),
+        ]
+        cases.extend(url.replace("private/repo-ops", p) for p in (
+            "../state", "a/../b", "a/./b", "a//b", "a/", "%2e%2e/state",
+            "a%2Fb", "a%252Fb", "a\\\\b", "a\n/b"))
+        cases.extend(url + suffix for suffix in (
+            "&region=auto", "&region=us-east-1", "&awssdk=v2", "&awssdk=v1",
+            "&disableSSL=true", "&disableSSL=false", "&profile=other", "&unknown=x", "#fragment", "&"))
+        cases.extend((url.replace("https%3A%2F%2F", "https%253A%252F%252F"),
+                      url.replace("region=", "%72egion="),
+                      url.replace(".com&", ".com%2F&")))
+        for candidate in cases:
+            with self.subTest(url=candidate), self.assertRaises(ValueError):
+                preflight.check_inputs(dict(self.env, PULUMI_BACKEND_URL=candidate))
+        for key, value in (("R2_ACCOUNT_ID", "bad"), ("R2_ACCOUNT_ID", "A" * 32),
+                           ("AWS_REGION", "us-east-1")):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                preflight.check_inputs(dict(self.env, **{key: value}))
+
     def test_stale_or_failed_read(self):
         with self.assertRaises(ValueError):
             preflight.check_main(self.env, lambda: {"sha": "b" * 40})
@@ -66,6 +112,10 @@ class StaticTests(unittest.TestCase):
             lambda d: d["jobs"]["apply"]["steps"][1].update(run="echo bypass"),
             lambda d: d["jobs"]["apply"]["steps"][2]["with"].update(upsert="true"),
             lambda d: d["jobs"]["apply"]["steps"][2].update(uses="pulumi/actions@main"),
+            lambda d: d["jobs"]["apply"]["steps"][1]["env"].update(R2_ACCOUNT_ID="other"),
+            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(AWS_REGION="us-east-1"),
+            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(PULUMI_BACKEND_URL="s3://other/state"),
+            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(AWS_ACCESS_KEY_ID="wrong"),
         ]
         for mutation in mutations:
             doc = copy.deepcopy(original)
