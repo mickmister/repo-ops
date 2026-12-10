@@ -61,7 +61,63 @@ not default-preserving discovery. See
 https://www.pulumi.com/docs/iac/concepts/options/protect/ and
 https://www.pulumi.com/docs/iac/concepts/options/import/ .
 
-## Checks performed
+## R2 compatibility evidence (current adaptation)
+
+Inspected actual public pinned sources, not latest-driver documentation:
+
+- Pulumi `v3.153.1` [`pkg/go.mod`](https://github.com/pulumi/pulumi/blob/v3.153.1/pkg/go.mod)
+  pins **gocloud.dev v0.37.0**, AWS SDK v1 **v1.50.36**, S3 SDK v2
+  **v1.53.1**; there is no go-cloud replacement.
+- [`pkg/backend/diy/backend.go`](https://github.com/pulumi/pulumi/blob/v3.153.1/pkg/backend/diy/backend.go)
+  imports `s3blob`, passes the URL to `blobmux.OpenBucket`, and applies the path
+  as a `blob.PrefixedBucket` prefix.
+- [`go-cloud v0.37.0/blob/s3blob/s3blob.go`](https://github.com/google/go-cloud/blob/v0.37.0/blob/s3blob/s3blob.go)
+  `urlSessionOpener.OpenBucketURL` selects SDK v1 by default, creates the session
+  from query parameters, then applies remaining options through `URLOpener`.
+- [`go-cloud v0.37.0/aws/aws.go`](https://github.com/google/go-cloud/blob/v0.37.0/aws/aws.go)
+  `ConfigFromURLParams` accepts `region`, `endpoint`, `disableSSL`,
+  **`s3ForcePathStyle`** and `awssdk`; `UseV2` defaults to v1. The v2 parser does
+  **not** accept that path-style option. Therefore use the default v1 with
+  `region=auto`, HTTPS account endpoint and `s3ForcePathStyle=true`; no SDK
+  selector is needed. Preflight deliberately allows only these three parameters,
+  rejects even supported-but-unneeded `awssdk`, `profile`, `disableSSL`, encryption
+  options, and prevents duplicate/unknown parameters or arbitrary destinations.
+  URL query values are decoded once by Go's URL query parser; literal HTTPS or
+  standard percent-encoded endpoint values are accepted, not encoded keys/paths.
+
+Cloudflare's official [S3 compatibility matrix](https://developers.cloudflare.com/r2/api/s3/api/)
+was retrieved and checked: account endpoint `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`,
+region `auto`; implemented ListObjects/ListObjectsV2, Head/Get/Put/Copy/DeleteObject
+and multipart operations. Get/PutBucketVersioning, bucket policy/ACL and Object Lock
+APIs are not implemented. The [R2 token guide](https://developers.cloudflare.com/r2/api/tokens/)
+confirms Object Read & Write bucket scoping and generated S3 Access Key ID / Secret
+Access Key. No prefix-scoped token or AWS IAM policy is claimed. Only default global
+jurisdiction is supported here. Account/bucket/prefix (and any need for another
+jurisdiction) are operator inputs, not provisioned resources.
+
+### Current R2 adaptation checks
+
+- `bash scripts/fetch-validation.sh`: public pinned schema/actionlint checksums OK.
+- `python3 scripts/validate.py`: passed both native projects/workflow checks.
+- `python3 -m unittest discover -s tests -v`: **12 tests passed** (the prior 10
+  retained plus canonical R2 and adversarial URL suites). Cases cover missing
+  account/URL/credential inputs; wrong account/host, downgrade, jurisdiction,
+  bad region, unknown/duplicate/missing parameters, SDK/TLS/profile overrides,
+  traversal/encoding/userinfo/bucket/port confusion; exact shared URL, account,
+  fixed `auto` region and R2 secret mappings in both workflow consumers.
+- `.cache/actionlint -shellcheck= .github/workflows/*.yml`: no diagnostics.
+- `python3 -m compileall -q scripts tests`, `bash -n scripts/*.sh`,
+  `git diff --check`: passed.
+- `bash scripts/offline-engine-smoke.sh`: rerun passed on CLI v3.153.1 with exactly
+  stack/provider creations in native preview, network-isolated and fake credentials.
+
+No fake-S3 loopback test was added: the source establishes option compatibility,
+not live R2 behavior. **No remote R2 login, stack creation, write/list/read/delete,
+lock contention/release, export/import or restore test has run.** These remain
+explicit owner gates with actual bucket-scoped keys before enabling. Never infer
+remote locking/backup protection from the local engine smoke or Python tests.
+
+## Earlier foundation checks (historical, before R2 adaptation)
 
 - `bash scripts/fetch-validation.sh`: fresh public schema and actionlint downloads,
   both checksum checks passed.
@@ -129,15 +185,18 @@ request, production storage provisioning, secret access, remote resource creatio
 environment setting, commit or push occurred. Some exploratory upstream
 source URLs returned 404; those were not used as evidence.
 
-Storage-provider/account/bucket selection is still owner input: AWS is a provisional
-implemented baseline, not a user-selected provider. Private repositories remain in
-scope if the owner approves public inventory/log exposure; separate private
-inventory is optional when confidentiality requires it.
+Cloudflare R2 is selected; actual account/bucket/prefix and jurisdiction requirements
+are still owner inputs. The default global custom endpoint is now supported, not
+arbitrary S3-compatible endpoints. Private repositories remain in scope if the owner
+approves public inventory/log exposure; separate private inventory is optional when
+confidentiality requires it.
 
-Pending owner proof: chosen provider/bucket/prefix/IAM/version restore; nonempty passphrase
-escrow and stack initialization; actual PAT identity/expiry/scope and `/user/repos`
-creation; personal protection/account-plan support and collaborator invitation;
-exact environment required reviewer/branch/no-tag/self-review settings; blocked
-unapproved run; current-main approval/apply flow; CI tools on hosted runner; safe
-import/no-change preview against real settings. Backend custom endpoints and OIDC
-are explicitly not enabled. Never mark these gates complete from offline tests.
+Pending owner proof: private R2 bucket/public access OFF, bucket-scoped Object Read
+& Write keys, actual R2 login/read/write/list/delete and lock release/contention;
+off-bucket export/restore rehearsal and passphrase escrow; stack initialization;
+actual PAT identity/expiry/scope and `/user/repos` creation; personal protection/
+account-plan support and collaborator invitation; exact environment required
+reviewer/branch/no-tag/self-review settings; blocked unapproved run; current-main
+approval/apply flow; CI tools on hosted runner; safe import/no-change preview
+against real settings. No AWS OIDC or live provisioning is implemented. Never mark
+these gates complete from offline tests or infer remote settings changes from docs.
