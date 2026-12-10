@@ -1,0 +1,79 @@
+name: repo-ops-disposable
+runtime: yaml
+description: Opt-in real public sandbox; never invoked by the production workflow.
+config:
+  repoName:
+    type: string
+  agentUsername:
+    type: string
+resources:
+  github:
+    type: pulumi:providers:github
+    options:
+      version: 6.6.0
+    properties:
+      owner: mickmister
+  sandbox:
+    type: github:index/repository:Repository
+    options:
+      provider: ${github}
+      protect: true
+    properties:
+      name: ${repoName}
+      visibility: public
+      autoInit: true
+      archiveOnDestroy: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+      deleteBranchOnMerge: true
+  defaultBranch:
+    type: github:index/branchDefault:BranchDefault
+    options:
+      provider: ${github}
+      protect: true
+    properties:
+      repository: ${sandbox.name}
+      branch: main
+      rename: true
+  owners:
+    type: github:index/repositoryFile:RepositoryFile
+    options:
+      provider: ${github}
+      protect: true
+      dependsOn:
+        - ${defaultBranch}
+    properties:
+      repository: ${sandbox.name}
+      branch: main
+      file: .github/CODEOWNERS
+      content: "* @mickmister\n"
+      commitMessage: Establish owner review
+      overwriteOnCreate: false
+  agent:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    options:
+      provider: ${github}
+      protect: true
+    properties:
+      repository: ${sandbox.name}
+      username: ${agentUsername}
+      permission: push
+  main:
+    type: github:index/branchProtection:BranchProtection
+    options:
+      provider: ${github}
+      protect: true
+      dependsOn:
+        - ${owners}
+    properties:
+      repositoryId: ${sandbox.nodeId}
+      pattern: main
+      enforceAdmins: true
+      allowsDeletions: false
+      allowsForcePushes: false
+      requireConversationResolution: true
+      requiredPullRequestReviews:
+        - requiredApprovingReviewCount: 1
+          requireCodeOwnerReviews: true
+          dismissStaleReviews: true

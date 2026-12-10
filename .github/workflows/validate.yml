@@ -1,0 +1,25 @@
+name: Validate
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install bounded validation tools (public downloads only)
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check --require-hashes -r requirements-validation.txt
+          bash scripts/fetch-validation.sh
+      - name: Offline checks and negative tests
+        run: |
+          .venv/bin/python scripts/validate.py
+          .venv/bin/python -m unittest discover -s tests -v
+          .cache/actionlint -shellcheck= .github/workflows/*.yml

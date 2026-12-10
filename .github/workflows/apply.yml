@@ -1,0 +1,57 @@
+name: Apply
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: repo-ops-admin-apply
+  cancel-in-progress: false
+jobs:
+  apply:
+    if: >-
+      github.repository == 'mickmister/repo-ops' &&
+      github.repository_owner == 'mickmister' &&
+      github.ref == 'refs/heads/main' &&
+      vars.REPO_OPS_ENABLED == 'true'
+    environment: repo-ops-admin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Recheck identity, current main and required inputs after approval
+        env:
+          REPO_OPS_ENABLED: ${{ vars.REPO_OPS_ENABLED }}
+          GH_READ_TOKEN: ${{ github.token }}
+          PULUMI_BACKEND_URL: ${{ vars.PULUMI_BACKEND_URL }}
+          PULUMI_STACK: ${{ vars.PULUMI_STACK }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+          GITHUB_TOKEN: ${{ secrets.REPO_OPS_PAT }}
+        run: python3 scripts/preflight.py
+      - name: Apply existing stack (no stack creation or PR output)
+        uses: pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58 # v6
+        with:
+          command: up
+          pulumi-version: 3.153.1
+          cloud-url: ${{ vars.PULUMI_BACKEND_URL }}
+          stack-name: ${{ vars.PULUMI_STACK }}
+          upsert: 'false'
+          refresh: 'true'
+          comment-on-pr: 'false'
+          comment-on-summary: 'false'
+        env:
+          PULUMI_BACKEND_URL: ${{ vars.PULUMI_BACKEND_URL }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
+          GITHUB_TOKEN: ${{ secrets.REPO_OPS_PAT }}
+          GITHUB_OWNER: mickmister
+          PULUMI_SKIP_UPDATE_CHECK: 'true'

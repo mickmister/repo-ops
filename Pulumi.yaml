@@ -1,0 +1,10 @@
+name: repo-ops
+runtime: yaml
+description: Explicitly adopted personal repositories; initially provider-only.
+resources:
+  github:
+    type: pulumi:providers:github
+    options:
+      version: 6.6.0
+    properties:
+      owner: mickmister

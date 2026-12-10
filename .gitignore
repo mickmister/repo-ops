@@ -1,0 +1,10 @@
+.cache/
+.venv/
+__pycache__/
+.pulumi/
+Pulumi.*.yaml
+!Pulumi.yaml
+*.state.json
+*.plan
+.env
+.env.*
