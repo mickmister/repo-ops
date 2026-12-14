@@ -61,7 +61,45 @@ not default-preserving discovery. See
 https://www.pulumi.com/docs/iac/concepts/options/protect/ and
 https://www.pulumi.com/docs/iac/concepts/options/import/ .
 
-## R2 compatibility evidence (current adaptation)
+## Secret-input migration checks
+
+All configurable workflow inputs now use protected `repo-ops-admin` environment
+secrets. The job guard contains only repository, owner, and main conditions.
+GitHub requires environment approval before the secret enable gate can run.
+Only exact `true` enables preflight and apply. Missing and false values skip both.
+The gate emits only fixed boolean output. Apply also requires preflight success
+through GitHub's implicit `success()` condition.
+
+New local checks for this migration:
+
+- Reused ignored validation tools from the existing R2 worktree cache. The schema
+  and actionlint archive matched the pinned SHA256 hashes in `scripts/fetch-validation.sh`.
+- `python3 scripts/validate.py`: passed. The validator requires the exact gate,
+  both consumer conditions, secret mappings, immutable checkout, and pinned action/runtime.
+- `python3 -m unittest discover -s tests -v`: 14 tests passed. New tests execute
+  the gate with missing, empty, false, exact true, mixed-case, whitespace, newline,
+  injection-like, and wildcard inputs. Only exact true produces `enabled=true`.
+  Standard output and standard error stay empty in each case.
+- Negative cases reject removed or weakened consumer conditions, `always()` bypass,
+  changed gate code/ID/source, reordered or missing steps, extra steps, preflight
+  `continue-on-error`, variable substitutions, and replacement of the read-only token.
+- `.cache/actionlint -shellcheck= .github/workflows/*.yml`: no diagnostics.
+- `python3 -m compileall -q scripts tests`, `bash -n scripts/*.sh`, and
+  `git diff --check`: passed.
+
+These checks used local Python 3.11.2 and PyYAML 6.0. They did not run GitHub
+Actions or prove protected environment configuration. No credentials or authenticated
+APIs were used. No provider or storage operation ran. The native engine smoke
+was not repeated for this workflow-only change. Earlier smoke results remain
+historical evidence, not new results.
+
+Authenticated preview, invitation acceptance, production adoption, and production
+resource policies remain pending. `AGENT_GITHUB_PAT` is only for invitation
+acceptance with classic `repo:invite`, stored in the protected environment.
+No workflow reads it yet. `REPO_OPS_PAT` remains the owner admin credential.
+Native squash auto-merge is the chosen merge path. No workflow merges PRs.
+
+## R2 compatibility evidence (prior adaptation)
 
 Inspected actual public pinned sources, not latest-driver documentation:
 
@@ -95,7 +133,7 @@ Access Key. No prefix-scoped token or AWS IAM policy is claimed. Only default gl
 jurisdiction is supported here. Account/bucket/prefix (and any need for another
 jurisdiction) are operator inputs, not provisioned resources.
 
-### Current R2 adaptation checks
+### Prior R2 adaptation checks (historical)
 
 - `bash scripts/fetch-validation.sh`: public pinned schema/actionlint checksums OK.
 - `python3 scripts/validate.py`: passed both native projects/workflow checks.

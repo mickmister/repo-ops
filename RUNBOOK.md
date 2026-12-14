@@ -2,7 +2,7 @@
 
 ## 1. Bootstrap while disabled (owner only)
 
-Leave `REPO_OPS_ENABLED` unset or `false`. The parent/operator creates the public
+Leave the protected environment secret `REPO_OPS_ENABLED` unset or `false`. The parent/operator creates the public
 `mickmister/repo-ops` repository and remote; this project does not do so.
 
 1. Review all workflow/scripts before merging to `main`. Install `.github/CODEOWNERS`
@@ -29,14 +29,21 @@ Leave `REPO_OPS_ENABLED` unset or `false`. The parent/operator creates the publi
 4. Provision dedicated private R2 state storage externally as below, then initialize
    an existing stack. Create a dedicated expiring PAT. Configure environment
    inputs below. Confirm an unapproved deployment cannot reach secrets.
-5. Only after all gates and backup/credential tests pass, set the **repository**
-   variable `REPO_OPS_ENABLED=true`. Dispatch Apply on **main**, approve that exact
-   run in `repo-ops-admin`, and verify the initial provider-only update has no GitHub
-   resource changes. Do not approve stale queued deployments: preflight also
-   rejects an approved SHA if it is no longer current main.
+5. After all gates and backup/credential tests pass, set the `repo-ops-admin` environment secret `REPO_OPS_ENABLED` to exact `true`.
+   Dispatch Apply on `main`. Approve that exact run in `repo-ops-admin`.
+   Make sure that the initial provider-only update has no GitHub resource changes.
+   Do not approve stale queued deployments. Preflight rejects an approved SHA that is no longer current main.
+
+GitHub prohibits secrets in `jobs.if`. The job guard checks repository, owner, and
+main only. Environment approval occurs before the enable gate can read the secret.
+A missing or false secret does not avoid the approval request. After approval,
+only exact `true` enables preflight and apply. Every other value skips both.
+The gate writes only fixed `enabled=true` or `enabled=false` output, not secret text.
+Apply also requires preflight success. No credentials enter summaries or artifacts.
 
 GitHub cannot self-approve a PR authored by the same user. The intended flow is an
-agent-authored PR → owner approval → agent merge. A sole owner's own PR needs an
+agent-authored PR → owner approval → native squash auto-merge after required checks.
+No workflow merges PRs. A sole owner's own PR needs an
 independent eligible reviewer or a deliberate, audited emergency protection
 change; environment self-approval does **not** waive PR review. For bootstrap and
 break-glass recovery, temporarily adjust protection only as the owner, record why,
@@ -45,8 +52,8 @@ restore it immediately, and re-run validation. Do not add permanent agent bypass
 ## 2. State backend and exact inputs
 
 **Selected backend: Cloudflare R2, accessed through its S3-compatible API.**
-No real account, bucket or key has been supplied; nothing provisions them here.
-The owner must supply the R2 account ID, dedicated bucket and private prefix.
+The owner supplied an HTTPS endpoint, but no live storage test ran.
+Nothing here provisions storage. Confirm the actual account, bucket, and private prefix.
 This implementation supports only the **default global jurisdiction endpoint**.
 If EU/FedRAMP jurisdiction is required, stop: those endpoint variants are rejected
 and need a separately reviewed compatibility/validation change before use.
@@ -67,10 +74,14 @@ recipes. See Cloudflare's official compatibility and token instructions:
 https://developers.cloudflare.com/r2/api/s3/api/ and
 https://developers.cloudflare.com/r2/api/tokens/ .
 
-Set one canonical URL (illustration only; replace the synthetic account and bucket):
+Set one canonical URL. Replace the synthetic account below.
+The bucket is likely `repo-ops`, but it is not confirmed.
+The private prefix `private/repo-ops` is illustrative. Confirm both before use.
+An HTTPS endpoint alone, including a URL ending in `/repo-ops`, is invalid as a Pulumi backend.
+Pulumi requires the bucket and private prefix in an `s3://` URL:
 
 ```text
-s3://repo-ops-state/private/repo-ops?region=auto&endpoint=https%3A%2F%2F0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com&s3ForcePathStyle=true
+s3://repo-ops/private/repo-ops?region=auto&endpoint=https%3A%2F%2F0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com&s3ForcePathStyle=true
 ```
 
 Set `R2_ACCOUNT_ID=0123456789abcdef0123456789abcdef` separately to the actual
@@ -95,19 +106,22 @@ off-bucket exports as described in section 5. Never commit state, private stack
 configs, saved plans, logs or inventories, or upload them as Actions artifacts.
 Ignore rules are only a backstop. Pulumi Cloud tokens are not needed.
 
+Store all configurable inputs in protected `repo-ops-admin` environment secrets, not GitHub variables.
+Keep `AWS_REGION=auto` and owner `mickmister` as workflow constants.
 Configure these names exactly:
 
 | Location | Name | Value |
 | --- | --- | --- |
-| Repository variable | `REPO_OPS_ENABLED` | unset/`false` until fully bootstrapped, then `true` |
-| Environment variable | `PULUMI_BACKEND_URL` | exact R2 URL above with actual bucket/prefix/account |
-| Environment variable | `PULUMI_STACK` | existing unqualified DIY stack, e.g. `prod` |
-| Environment variable | `R2_ACCOUNT_ID` | actual 32-character lowercase hex account ID; global endpoint only |
+| Environment secret | `REPO_OPS_ENABLED` | unset/`false` until fully bootstrapped, then `true` |
+| Environment secret | `PULUMI_BACKEND_URL` | exact R2 URL above with actual bucket/prefix/account |
+| Environment secret | `PULUMI_STACK` | existing unqualified DIY stack, e.g. `prod` |
+| Environment secret | `R2_ACCOUNT_ID` | actual 32-character lowercase hex account ID; global endpoint only |
 | Workflow constant / local runtime | `AWS_REGION` | `auto`; not a GitHub variable, hardcoded in both workflow steps |
 | Environment secret | `STATE_ACCESS_KEY_ID` | dedicated bucket-scoped R2 S3 Access Key ID |
 | Environment secret | `STATE_SECRET_ACCESS_KEY` | corresponding secret |
 | Environment secret | `PULUMI_CONFIG_PASSPHRASE` | nonempty high-entropy encryption passphrase; escrow offline |
-| Environment secret | `REPO_OPS_PAT` | dedicated expiring user-authorized fine-grained PAT |
+| Environment secret | `REPO_OPS_PAT` | dedicated expiring owner admin fine-grained PAT |
+| Environment secret | `AGENT_GITHUB_PAT` | invitation acceptance only, classic PAT with `repo:invite`; not wired yet |
 
 Existing secret names are retained: `STATE_ACCESS_KEY_ID` maps to runtime
 `AWS_ACCESS_KEY_ID`; `STATE_SECRET_ACCESS_KEY` maps to `AWS_SECRET_ACCESS_KEY`.
@@ -274,9 +288,10 @@ outputs or logs; do not enable Pulumi debug output.
 
 ## 5. Daily operation and recovery
 
-Agent proposes YAML → secretless PR Validate → owner review → agent merge → Apply
-waits for owner environment approval. Checkout is the immutable event SHA without
-persisted credentials; after approval preflight uses the read-only workflow token
+Agent proposes YAML → secretless PR Validate → owner review → native squash auto-merge.
+Apply waits for owner environment approval before the secret enable gate runs.
+If enabled, preflight runs after checkout of the immutable event SHA without
+persisted credentials. Preflight uses the read-only workflow token
 to compare SHA to current main and checks fixed owner/repo/ref/enable/input guards.
 The PAT is used only inside this job. Apply refreshes then updates; the action uses
 Automation API `up`, which passes `--skip-preview`. There is **no workflow plan
@@ -288,7 +303,13 @@ make a newer run go first. Main could advance just after the freshness check; it
 is a point-in-time check, not a GitHub branch lock. Each later run still requires
 approval. GitHub may replace pending concurrency jobs; re-dispatch current main.
 
-On failure: set enable false, withhold approval, inspect safe logs and real remote
+Authenticated preview, invitation acceptance, production adoption, and production
+resource policies remain pending, not implemented by this secret-input change.
+`AGENT_GITHUB_PAT` belongs in the protected environment for invitation acceptance only.
+It is not an owner admin token and no workflow reads it yet.
+No GitHub Apps or Git backend are used.
+
+On failure: set the environment secret `REPO_OPS_ENABLED` to `false`, withhold approval, inspect safe logs and real remote
 state privately. A timeout can leave partial changes or a lock. Check no runner or
 local Pulumi update is still active before considering lock recovery. **No automatic
 force unlock**. An owner may use `pulumi cancel --stack NAME` only after confirming

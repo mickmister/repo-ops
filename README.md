@@ -9,8 +9,11 @@ Sigstore integration, Pulumi Cloud, or Git-backed state.
 
 `Pulumi.yaml` registers only a GitHub provider scoped to `mickmister`, pinned to
 **6.6.0**. It does **not** discover, import, create, change, or delete any repository.
-The workflow is OFF unless the repository variable `REPO_OPS_ENABLED` is exactly
-`true`. Even the provider-only first run requires owner environment approval.
+Preflight and apply stay OFF unless the `repo-ops-admin` environment secret
+`REPO_OPS_ENABLED` is exactly `true`. GitHub requires environment approval before
+this secret gate can run, even when the secret is missing or `false`.
+The gate emits only a fixed `true` or `false` result, never the secret value.
+All configurable inputs use protected environment secrets, not GitHub variables.
 
 `examples/disposable/Pulumi.yaml` is a separate, opt-in project demonstrating a
 real public repository, initialized/renamed default branch `main`, owner CODEOWNERS,
@@ -69,11 +72,14 @@ own R2 bucket, token, GitHub environment, or initial repository protection.
 a separately checked `R2_ACCOUNT_ID`, and one canonical `PULUMI_BACKEND_URL`:
 
 ```text
-s3://repo-ops-state/private/repo-ops?region=auto&endpoint=https%3A%2F%2F0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com&s3ForcePathStyle=true
+s3://repo-ops/private/repo-ops?region=auto&endpoint=https%3A%2F%2F0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com&s3ForcePathStyle=true
 ```
 
-This is synthetic, not a supplied account/bucket. Only the global endpoint is
-supported; jurisdiction-specific endpoints need a reviewed adaptation. Retained
+The account is synthetic. The bucket is likely `repo-ops`, but it is not confirmed.
+The private prefix `private/repo-ops` is illustrative. Confirm both before use.
+An HTTPS endpoint URL alone, including one ending in `/repo-ops`, is not a valid
+Pulumi backend URL. Use the `s3://bucket/private-prefix` form above.
+Only the global endpoint is supported. Other jurisdictions need a reviewed change. Retained
 `STATE_ACCESS_KEY_ID` / `STATE_SECRET_ACCESS_KEY` environment secrets map to runtime
 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`: **bucket-scoped R2 Object Read & Write
 S3 keys**, not a Cloudflare bearer token. Use a dedicated private bucket, public
@@ -86,3 +92,7 @@ Private repositories remain in scope
 when their declared names/settings and public log exposure are knowingly approved;
 a separate private inventory is an option for confidential metadata.
 Read the runbook in full before supplying any credential.
+Authenticated preview, invitation acceptance, production adoption, and production
+resource policies remain pending. `AGENT_GITHUB_PAT` is only for invitation
+acceptance and is not wired into any workflow. Use native squash auto-merge after
+required reviews and checks. No workflow merges PRs.

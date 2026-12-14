@@ -3,6 +3,9 @@ import json
 from pathlib import Path
 import sys
 import unittest
+import os
+import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -108,20 +111,77 @@ class StaticTests(unittest.TestCase):
             lambda d: d["concurrency"].update({"cancel-in-progress": "true"}),
             lambda d: d["jobs"]["apply"].update(environment="ungated"),
             lambda d: d["jobs"]["apply"].update({"if": "true"}),
-            lambda d: d["jobs"]["apply"]["steps"][0]["with"].update({"persist-credentials": "true"}),
-            lambda d: d["jobs"]["apply"]["steps"][1].update(run="echo bypass"),
-            lambda d: d["jobs"]["apply"]["steps"][2]["with"].update(upsert="true"),
-            lambda d: d["jobs"]["apply"]["steps"][2].update(uses="pulumi/actions@main"),
-            lambda d: d["jobs"]["apply"]["steps"][1]["env"].update(R2_ACCOUNT_ID="other"),
-            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(AWS_REGION="us-east-1"),
-            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(PULUMI_BACKEND_URL="s3://other/state"),
-            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(AWS_ACCESS_KEY_ID="wrong"),
+            lambda d: d["jobs"]["apply"]["steps"][1]["with"].update({"persist-credentials": "true"}),
+            lambda d: d["jobs"]["apply"]["steps"][2].update(run="echo bypass"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["with"].update(upsert="true"),
+            lambda d: d["jobs"]["apply"]["steps"][3].update(uses="pulumi/actions@main"),
+            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(R2_ACCOUNT_ID="other"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["env"].update(AWS_REGION="us-east-1"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["env"].update(PULUMI_BACKEND_URL="s3://other/state"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["env"].update(AWS_ACCESS_KEY_ID="wrong"),
         ]
         for mutation in mutations:
             doc = copy.deepcopy(original)
             mutation(doc)
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 validate.workflow(doc)
+
+    def test_secret_gate_execution(self):
+        gate = validate.load(ROOT / ".github/workflows/apply.yml")["jobs"]["apply"]["steps"][0]
+        for value in (None, "", "false", "true", "TRUE", "True", "1", " true", "true\n",
+                      "true\nenabled=true", '$(printf leaked)', '*'):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "output"
+                env = {"PATH": os.defpath, "GITHUB_OUTPUT": str(output)}
+                if value is not None:
+                    env["REPO_OPS_ENABLED"] = value
+                result = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", gate["run"]],
+                                        env=env, capture_output=True, text=True, check=True)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(output.read_text(), "enabled=true\n" if value == "true" else "enabled=false\n")
+
+    def test_secret_gate_bypasses_rejected(self):
+        original = validate.load(ROOT / ".github/workflows/apply.yml")
+        def rejected(doc):
+            with self.assertRaises(ValueError):
+                validate.workflow(doc)
+        for index in (2, 3):
+            for condition in (None, "true", "always()", "steps.enable.outputs.enabled",
+                              "steps.enable.outputs.enabled != 'false'",
+                              "always() && steps.enable.outputs.enabled == 'true'"):
+                doc = copy.deepcopy(original)
+                step = doc["jobs"]["apply"]["steps"][index]
+                if condition is None:
+                    del step["if"]
+                else:
+                    step["if"] = condition
+                with self.subTest(index=index, condition=condition):
+                    rejected(doc)
+        for key, value in (("id", "other"), ("if", "false"), ("run", "echo enabled=true >> \"$GITHUB_OUTPUT\""),
+                           ("env", {"REPO_OPS_ENABLED": "${{ vars.REPO_OPS_ENABLED }}"})):
+            doc = copy.deepcopy(original)
+            doc["jobs"]["apply"]["steps"][0][key] = value
+            with self.subTest(gate_field=key):
+                rejected(doc)
+        for index, field in ((2, "env"), (3, "env"), (3, "with")):
+            source = original["jobs"]["apply"]["steps"][index][field]
+            for key, value in source.items():
+                if "secrets." not in value and key != "GH_READ_TOKEN":
+                    continue
+                doc = copy.deepcopy(original)
+                doc["jobs"]["apply"]["steps"][index][field][key] = value.replace("secrets.", "vars.").replace("github.token", "secrets.REPO_OPS_PAT")
+                with self.subTest(index=index, field=field, key=key):
+                    rejected(doc)
+        for mutation in (
+            lambda steps: steps.pop(0),
+            lambda steps: steps.reverse(),
+            lambda steps: steps[2].update({"continue-on-error": "true"}),
+            lambda steps: steps.append({"run": "echo bypass"}),
+        ):
+            doc = copy.deepcopy(original)
+            mutation(doc["jobs"]["apply"]["steps"])
+            rejected(doc)
 
     def test_schema_rejects_typos_roles_and_unprotected_resources(self):
         original = validate.load(ROOT / "examples/disposable/Pulumi.yaml")

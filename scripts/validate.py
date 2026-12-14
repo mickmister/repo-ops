@@ -101,27 +101,46 @@ def workflow(doc):
     job = doc["jobs"]["apply"]
     need(job["environment"] == "repo-ops-admin", "Missing environment")
     guard = " ".join(job["if"].split())
-    need(guard == "github.repository == 'mickmister/repo-ops' && github.repository_owner == 'mickmister' && github.ref == 'refs/heads/main' && vars.REPO_OPS_ENABLED == 'true'", "Job guard changed")
+    need(guard == "github.repository == 'mickmister/repo-ops' && github.repository_owner == 'mickmister' && github.ref == 'refs/heads/main'", "Job guard changed")
     need(job["timeout-minutes"] == "30", "Bounded timeout")
     steps = job["steps"]
-    need(len(steps) == 3, "Unexpected privileged steps")
-    need(steps[0]["uses"] == CHECKOUT and steps[0]["with"] == {"ref": "${{ github.sha }}", "persist-credentials": "false"}, "Checkout safety")
-    need(steps[1]["run"] == "python3 scripts/preflight.py", "Mandatory post-approval preflight")
-    for key in ("REPO_OPS_ENABLED", "GH_READ_TOKEN", "PULUMI_BACKEND_URL", "PULUMI_STACK", "R2_ACCOUNT_ID", "AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "PULUMI_CONFIG_PASSPHRASE", "GITHUB_TOKEN"):
-        need(key in steps[1]["env"], "Preflight input absent")
-    need(steps[2]["uses"] == PULUMI, "Official action pin")
-    need(steps[2]["with"] == {"command": "up", "pulumi-version": "3.153.1", "cloud-url": "${{ vars.PULUMI_BACKEND_URL }}", "stack-name": "${{ vars.PULUMI_STACK }}", "upsert": "false", "refresh": "true", "comment-on-pr": "false", "comment-on-summary": "false"}, "Fail-closed apply options")
-    need(steps[2]["env"]["GITHUB_TOKEN"] == "${{ secrets.REPO_OPS_PAT }}", "User authorized credential required")
-    # Both consumers use the same canonical URL; never reconstruct an endpoint.
-    for step in steps[1:]:
-        for key, value in {
-            "PULUMI_BACKEND_URL": "${{ vars.PULUMI_BACKEND_URL }}",
-            "R2_ACCOUNT_ID": "${{ vars.R2_ACCOUNT_ID }}",
-            "AWS_REGION": "auto",
-            "AWS_ACCESS_KEY_ID": "${{ secrets.STATE_ACCESS_KEY_ID }}",
-            "AWS_SECRET_ACCESS_KEY": "${{ secrets.STATE_SECRET_ACCESS_KEY }}",
-        }.items():
-            need(step["env"].get(key) == value, "Canonical R2 wiring changed")
+    need(set(doc) == {"name", "on", "permissions", "concurrency", "jobs"}, "Unexpected workflow field")
+    need(set(job) == {"if", "environment", "runs-on", "timeout-minutes", "steps"}, "Unexpected job field")
+    need(job["runs-on"] == "ubuntu-24.04", "Runner changed")
+    need(len(steps) == 4, "Unexpected privileged steps")
+    gate, checkout, preflight, action = steps
+    need({k: v for k, v in gate.items() if k != "name"} == {
+        "id": "enable", "shell": "bash",
+        "env": {"REPO_OPS_ENABLED": "${{ secrets.REPO_OPS_ENABLED }}"},
+        "run": ('if [[ "$REPO_OPS_ENABLED" == \'true\' ]]; then\n'
+                '  printf \'%s\\n\' \'enabled=true\' >> "$GITHUB_OUTPUT"\n'
+                'else\n'
+                '  printf \'%s\\n\' \'enabled=false\' >> "$GITHUB_OUTPUT"\n'
+                'fi\n'),
+    }, "Exact post-approval secret gate required")
+    need(checkout == {"uses": CHECKOUT, "with": {"ref": "${{ github.sha }}", "persist-credentials": "false"}}, "Checkout safety")
+    need(set(preflight) == {"name", "if", "env", "run"}, "Unexpected preflight field")
+    need(set(action) == {"name", "if", "env", "uses", "with"}, "Unexpected action field")
+    for step in (preflight, action):
+        # No always()/failure() override: implicit success() also requires preflight success.
+        need(step["if"] == "steps.enable.outputs.enabled == 'true'", "Exact enable consumer condition required")
+    need(preflight["run"] == "python3 scripts/preflight.py", "Mandatory post-approval preflight")
+    common_env = {
+        "PULUMI_BACKEND_URL": "${{ secrets.PULUMI_BACKEND_URL }}",
+        "R2_ACCOUNT_ID": "${{ secrets.R2_ACCOUNT_ID }}",
+        "AWS_REGION": "auto",
+        "AWS_ACCESS_KEY_ID": "${{ secrets.STATE_ACCESS_KEY_ID }}",
+        "AWS_SECRET_ACCESS_KEY": "${{ secrets.STATE_SECRET_ACCESS_KEY }}",
+        "PULUMI_CONFIG_PASSPHRASE": "${{ secrets.PULUMI_CONFIG_PASSPHRASE }}",
+        "GITHUB_TOKEN": "${{ secrets.REPO_OPS_PAT }}",
+    }
+    need(preflight["env"] == dict(common_env,
+         REPO_OPS_ENABLED="${{ secrets.REPO_OPS_ENABLED }}",
+         GH_READ_TOKEN="${{ github.token }}", PULUMI_STACK="${{ secrets.PULUMI_STACK }}"),
+         "Exact preflight secret wiring required")
+    need(action["uses"] == PULUMI, "Official action pin")
+    need(action["with"] == {"command": "up", "pulumi-version": "3.153.1", "cloud-url": "${{ secrets.PULUMI_BACKEND_URL }}", "stack-name": "${{ secrets.PULUMI_STACK }}", "upsert": "false", "refresh": "true", "comment-on-pr": "false", "comment-on-summary": "false"}, "Fail-closed apply options")
+    need(action["env"] == dict(common_env, GITHUB_OWNER="mickmister", PULUMI_SKIP_UPDATE_CHECK="true"), "Exact action secret wiring required")
 
 
 def main():
