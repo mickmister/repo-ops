@@ -67,17 +67,19 @@ not default-preserving discovery. See
 https://www.pulumi.com/docs/iac/concepts/options/protect/ and
 https://www.pulumi.com/docs/iac/concepts/options/import/ .
 
-## Temporary push-triggered empty stack initialization
+## Successful bootstrap and manual-only initialization
 
-The owner reported that environment rules changed and a stack existed.
-The approved preview still failed at `selectStack` because the configured stack was not found.
-This change does not prove which URL, prefix, or name contains that stack.
+The earlier approved preview failed at `selectStack` because the configured stack was not found.
+The owner then approved [bootstrap run 49416590088](https://github.com/mickmister/repo-ops/actions/runs/49416590088), job `152106138377`.
+Its logs show checkout of `7a08c71`, installation of CLI `3.153.1`, and successful empty stack initialization.
+No Pulumi program or GitHub resource operation ran. This proves the configured CI path can initialize state in R2.
+It does not prove provider preview, concurrent locking, or recovery. Those checks remain pending.
 Inspect a suspected existing stack privately before creating anything.
-No live initialization or successful preview is claimed.
 
-`.github/workflows/initialize-stack.yml` temporarily accepts every branch push and retains manual dispatch with no inputs.
-The trigger uses `branches: ['**']`. The job and shared identity guard reject deleted pushes, PR events, and tags.
-`scripts/bootstrap.py` calls `preflight.check_identity(env)` with the same allowed event semantics as preview/apply.
+The temporary push trigger is removed after that successful run.
+`.github/workflows/initialize-stack.yml` accepts only manual dispatch, with no inputs.
+The job and shared identity guard reject pushes, PR events, and tags.
+`scripts/bootstrap.py` calls `preflight.check_identity(env, dispatch_only=True)`.
 It still rejects any `PULUMI_COMMAND` override. Storage, current-head, version, and fixed CLI-only initialization guards remain unchanged.
 It uses exact `repo-ops-admin` approval and the shared `repo-ops-admin-apply` concurrency group.
 It rejects tags and wrong repository, owner, or event values.
@@ -115,18 +117,15 @@ Successful init writes initial metadata/empty state and can create private local
 It does not run the program or manage GitHub resources.
 There are no exports, saved plans, outputs, artifacts, state commits, or upload steps.
 
-A branch push creates the bootstrap run before merge. Push-triggered initialization does not require a default-`main` merge.
-Manual dispatch remains optional after merge only. GitHub requires the workflow definition on the default branch for manual dispatch.
-Both initialization and preview/apply trigger on push and share one concurrency slot. Their order is not guaranteed.
+GitHub requires the workflow definition on the default branch for future manual dispatch.
+Manual initialization and preview/apply share one concurrency slot.
 If preview or main Apply holds the slot while awaiting approval, cancel that run only before Pulumi starts.
 Withholding approval alone can block initialization. Then approve the reviewed `Initialize stack` run with the existing environment secrets.
 Do not cancel active writers or force unlock. Wait for active operations to finish.
 Avoid competing pushes during bootstrap. Pending runs can supersede each other. Rerun initialization if its pending run is replaced.
-After the first successful live initialization, first restore initialization to manual-only through a reviewed follow-up commit.
-Do not restore manual-only before success. This patch does not restore it automatically.
-Then rerun branch preview and approve that new run separately.
+The stack now exists. Run branch preview and approve that run separately.
 If main Apply was canceled, start or rerun it separately after reviewing preview, then approve it.
-Further pushes before the follow-up still attempt initialization. These attempts fail if the stack exists, by design.
+Initialization fails if the stack exists, by design. Pushes no longer attempt initialization.
 No enable flag or new GitHub App is used. Reviewer `mickmister` and no administrator bypass remain required.
 
 Local checks for this initialization change:
@@ -144,11 +143,12 @@ The final checks used the complete sibling binary through a local cache symlink.
 Its SHA256 matched the binary streamed from the checksum-verified archive. The final actionlint run passed.
 Tests mock CLI processes for exact argv, absent/invalid storage inputs, version mismatch, login failure, and init failure.
 They also cover existing-stack diagnostics, timeout/exception suppression, no later mutation, and no PAT requirement.
-Event tests accept push and dispatch on main and nested branches.
-They reject deleted or malformed pushes, PR events, schedules, tags, and malformed dispatch before any API fetch or CLI call.
+Event tests accept manual dispatch on main and nested branches.
+They reject all pushes, PR events, schedules, tags, and malformed dispatch before any API fetch or CLI call.
 Workflow mutation tests reject changed triggers, approvals, concurrency, checkout, pins, secrets, and failure bypasses.
 All existing schema, R2, routing, and secretless PR tests remain.
-No native engine smoke was repeated. No authenticated API, provider, or storage operation ran.
+No native engine smoke was repeated. Local tests mock APIs and CLI operations.
+The separately approved live initialization is recorded above. A successful provider preview remains pending.
 
 ## Branch preview and main apply checks (prior change)
 
@@ -207,7 +207,8 @@ The native engine smoke does not need repetition for this workflow change.
 Earlier smoke results remain historical evidence, not new results.
 Live authenticated preview requires an existing R2 stack.
 The owner can use the separate approved initialization workflow described above if the intended stack is absent.
-No successful live preview or bootstrap is claimed.
+Those earlier local checks did not establish live preview or bootstrap success.
+The subsequent successful bootstrap is recorded above. Provider preview remains pending.
 
 Review the exact branch workflow and program before approval. Non-main preview
 receives the same admin PAT as main apply. Public logs can show nonsecret private

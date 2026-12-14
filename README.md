@@ -52,7 +52,7 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 - `Pulumi.yaml`: inert production foundation.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
 - `.github/workflows/apply.yml`: owner-approved branch preview or main apply, serialized across one stack.
-- `.github/workflows/initialize-stack.yml`: temporary branch-push and manual, owner-approved empty stack initialization only.
+- `.github/workflows/initialize-stack.yml`: manual, owner-approved empty stack initialization only.
 - `scripts/bootstrap.py`: shared input/current-head guards, exact CLI version, login, and fixed stack initialization.
 - `scripts/preflight.py`: post-approval identity, input, branch/command, and current-branch checks.
 - `scripts/validate.py`, `tests/`: bounded schema/security checks and negative cases.
@@ -87,21 +87,19 @@ Nothing here provisions its own R2 bucket, token, GitHub environment, or initial
 The separate `Initialize stack` workflow can initialize the configured empty stack.
 It cannot run the Pulumi program or manage GitHub resources. It receives no owner or agent PAT.
 It shares `repo-ops-admin` approval and the non-canceling concurrency group with preview/apply.
-It temporarily runs on every branch push and retains manual dispatch with no inputs. PR events, tags, and deleted pushes cannot initialize.
+It accepts only manual dispatch, with no inputs. Pushes, PR events, and tags cannot initialize.
 
-A branch push creates the bootstrap run before merge. This temporary push mode does not require a default-`main` merge.
-Manual `workflow_dispatch` remains optional after merge. GitHub requires the workflow definition on the default branch for manual dispatch.
-Both preview/apply and initialization trigger on push and share one concurrency slot. Their order is not guaranteed.
+The approved [bootstrap run](https://github.com/mickmister/repo-ops/actions/runs/49416590088) initialized the empty R2 stack successfully.
+The temporary push trigger is removed. GitHub requires the workflow definition on the default branch for future manual dispatch.
+Preview/apply and manual initialization share one concurrency slot.
 If preview or main Apply holds the slot while awaiting approval, cancel that run only before Pulumi starts.
 Withholding approval alone can block initialization. Then approve `Initialize stack` in `repo-ops-admin` after reviewing its exact branch source.
 Do not cancel active writers or force unlock. Wait for active operations to finish.
 Use the existing environment secrets. No enable flag is needed.
-Avoid competing pushes during bootstrap. Pending runs can supersede each other. Rerun initialization if its pending run is replaced.
-After the first successful live initialization, first restore initialization to manual-only through a reviewed follow-up commit.
-Do not restore manual-only before success. This patch does not restore it automatically.
-Then rerun branch preview and approve that new run separately.
+Avoid competing pushes during bootstrap. Pending runs can supersede each other.
+The stack now exists. Run the branch preview and approve that run separately.
 If main Apply was canceled, start or rerun it separately after reviewing preview, then approve it.
-Further pushes before the follow-up still attempt initialization. These attempts fail if the stack exists, by design.
+Do not initialize the existing stack again. Initialization fails if the stack exists, by design.
 If a stack already exists or its URL, prefix, or name is uncertain, inspect it privately first.
 Do not create an unrelated stack to bypass a selection failure.
 **Cloudflare R2 is the selected state backend**, using its S3 API with region `auto`,
@@ -122,16 +120,14 @@ S3 keys**, not a Cloudflare bearer token. Use a dedicated private bucket, public
 r2.dev/custom domains OFF, separate from all reporting/artifacts. R2 has no S3 bucket
 versioning; same-bucket Pulumi history is not independent backup. The runbook covers
 owner-operated private off-bucket exports, recovery and live verification gates.
-No real R2 account, bucket, credentials or remote tests are supplied here.
+No credentials or private state are stored here. Live bootstrap evidence is recorded in `docs/verification.md`.
 
 Private repositories remain in scope
 when their declared names/settings and public log exposure are knowingly approved;
 a separate private inventory is an option for confidential metadata.
 Read the runbook in full before supplying any credential.
-The approved preview failed at `selectStack` because it could not find the configured stack.
-The owner reported that a stack existed. This does not establish its URL, prefix, or name.
-No live bootstrap or successful preview is claimed by this change.
-Preview still needs an initialized R2 stack and fresh owner approval. Preview can read GitHub resources but must not
+The earlier preview failed at `selectStack`. The subsequent approved bootstrap initialized the configured stack.
+A successful provider preview remains pending and requires fresh owner approval. Preview can read GitHub resources but must not
 write them. Backend metadata and lock activity are not GitHub resource changes.
 All Pulumi runs share one non-canceling concurrency group. GitHub can replace
 pending runs, so not every pushed commit necessarily executes. Preflight rejects

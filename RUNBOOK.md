@@ -3,7 +3,7 @@
 ## 1. Bootstrap before approval (owner only)
 
 Withhold preview/apply approval until bootstrap is complete.
-Both workflows temporarily trigger on branch push and share one concurrency slot. Their order is not guaranteed.
+Preview/apply and manual initialization share one concurrency slot.
 If preview or main Apply holds the slot while awaiting approval, cancel that run only before Pulumi starts.
 Withholding approval alone can block initialization. Then approve the reviewed initialization run.
 Do not cancel active writers or force unlock. Wait for active operations to finish.
@@ -181,35 +181,31 @@ Preflight rejects missing or malformed inputs before a backend operation.
 
 ### Initialize the configured stack through CI
 
-The approved preview failed at `selectStack`: no configured stack was found.
-The owner reported that a stack existed and environment rules changed.
-These reports do not establish which URL, prefix, or name contains that stack.
+The earlier preview failed at `selectStack`: no configured stack was found.
+The approved bootstrap run `49416590088` subsequently initialized the configured empty R2 stack.
+Its temporary push trigger is now removed. The following procedure is for future deliberate initialization only.
 If an existing stack is suspected, inspect those values privately before initialization.
 Do not create an unrelated stack to hide a selection failure.
 
-Temporary push mode creates an initialization run on every branch push, including before the PR merges.
-No default-`main` merge is required for push-triggered initialization.
-Manual `workflow_dispatch` is optional after merge only. GitHub requires the workflow definition on the default branch for manual dispatch.
-Both initialization and preview/apply trigger on push. Their shared concurrency slot does not guarantee run order.
+GitHub requires the workflow definition on the default branch for manual dispatch.
+Manual initialization and preview/apply share one concurrency slot.
 
 1. Make sure that the existing storage, stack, and passphrase secrets identify the intended stack.
-2. Push the reviewed branch to create the initialization run before merge.
+2. In Actions, select `Initialize stack` and run it on a reviewed current branch.
 3. If preview or main Apply holds the slot while awaiting approval, cancel that run only before Pulumi starts.
    Withholding approval alone can block initialization.
 4. Wait for any active operation to finish. Do not cancel active writers or force unlock.
 5. Review the exact branch workflow and scripts before approval.
 6. Approve `Initialize stack` in `repo-ops-admin` as `mickmister`, with administrator bypass disabled.
 7. If initialization fails, inspect the backend and stack privately before retrying.
-8. After the first successful live initialization, first restore initialization to manual-only through a reviewed follow-up commit.
-9. Then rerun branch preview and approve the new run separately.
-10. After reviewing preview, start or rerun main Apply separately if it was canceled.
-11. Approve that current main run separately.
+8. After initialization succeeds, run branch preview and approve the new run separately.
+9. After reviewing preview, start or rerun main Apply separately if it was canceled.
+10. Approve that current main run separately.
 
 Avoid competing pushes during bootstrap. Pending runs can supersede each other.
 If a pending initialization run is replaced, rerun initialization when the slot is available.
-Do not restore manual-only before success. This patch does not restore it automatically.
-Further pushes before the follow-up still attempt initialization. These attempts fail if the stack exists, by design.
-This workflow accepts no inputs. It permits nondeleted branch pushes and manual branch dispatch, but rejects PR events and tags.
+Do not initialize an existing stack again. These attempts fail if the stack exists, by design.
+This workflow accepts no inputs. It permits only manual branch dispatch and rejects pushes, PR events, and tags.
 It uses the same non-canceling `repo-ops-admin-apply` concurrency group as normal operations.
 It checks repository identity, branch syntax, and the current branch SHA after approval.
 It installs CLI `3.153.1` through the pinned official action in install-only mode.
@@ -220,7 +216,7 @@ The script captures CLI output and reports only generic stage diagnostics.
 It receives no `REPO_OPS_PAT` or `AGENT_GITHUB_PAT`.
 No program, preview, refresh, import, update, export, plan, artifact, or state commit runs.
 Do not commit the local stack configuration. There is no enable flag.
-No successful live initialization is claimed here.
+Live initialization succeeded. Provider preview, locking, and recovery verification remain separate checks.
 
 Remaining live storage gate (owner only, before approving CI): with actual
 bucket-scoped keys on the trusted workstation, verify login and select/init of a
