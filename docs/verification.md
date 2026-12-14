@@ -67,7 +67,7 @@ not default-preserving discovery. See
 https://www.pulumi.com/docs/iac/concepts/options/protect/ and
 https://www.pulumi.com/docs/iac/concepts/options/import/ .
 
-## Manual empty stack initialization
+## Temporary push-triggered empty stack initialization
 
 The owner reported that environment rules changed and a stack existed.
 The approved preview still failed at `selectStack` because the configured stack was not found.
@@ -75,7 +75,10 @@ This change does not prove which URL, prefix, or name contains that stack.
 Inspect a suspected existing stack privately before creating anything.
 No live initialization or successful preview is claimed.
 
-`.github/workflows/initialize-stack.yml` accepts only manual dispatch, with no inputs.
+`.github/workflows/initialize-stack.yml` temporarily accepts every branch push and retains manual dispatch with no inputs.
+The trigger uses `branches: ['**']`. The job and shared identity guard reject deleted pushes, PR events, and tags.
+`scripts/bootstrap.py` calls `preflight.check_identity(env)` with the same allowed event semantics as preview/apply.
+It still rejects any `PULUMI_COMMAND` override. Storage, current-head, version, and fixed CLI-only initialization guards remain unchanged.
 It uses exact `repo-ops-admin` approval and the shared `repo-ops-admin-apply` concurrency group.
 It rejects tags and wrong repository, owner, or event values.
 After approval, shared preflight code checks branch identity, storage inputs, and the exact current branch SHA.
@@ -112,29 +115,37 @@ Successful init writes initial metadata/empty state and can create private local
 It does not run the program or manage GitHub resources.
 There are no exports, saved plans, outputs, artifacts, state commits, or upload steps.
 
-The owner must merge the workflow into default `main` before GitHub enables manual dispatch.
-After the merge, cancel any preview/apply run that is only waiting for environment approval and has not started Pulumi, including the main Apply run from that merge.
-A waiting run can hold the shared workflow-level concurrency slot and block initialization; withholding approval alone is not enough.
-Make sure no active operation is running before dispatching `Initialize stack`. Do not cancel an actively running Pulumi update or force unlock.
-Canceling only approval-waiting runs frees the shared slot while preserving global serialization; no concurrency configuration changes are needed.
-Run `Initialize stack` with existing environment secrets and approve its environment deployment.
-Avoid competing pushes during bootstrap: additional pushes can supersede a fresh pending run.
-After successful initialization, rerun or start branch preview and approve that new run separately.
+A branch push creates the bootstrap run before merge. Push-triggered initialization does not require a default-`main` merge.
+Manual dispatch remains optional after merge only. GitHub requires the workflow definition on the default branch for manual dispatch.
+Both initialization and preview/apply trigger on push and share one concurrency slot. Their order is not guaranteed.
+If preview or main Apply holds the slot while awaiting approval, cancel that run only before Pulumi starts.
+Withholding approval alone can block initialization. Then approve the reviewed `Initialize stack` run with the existing environment secrets.
+Do not cancel active writers or force unlock. Wait for active operations to finish.
+Avoid competing pushes during bootstrap. Pending runs can supersede each other. Rerun initialization if its pending run is replaced.
+After the first successful live initialization, first restore initialization to manual-only through a reviewed follow-up commit.
+Do not restore manual-only before success. This patch does not restore it automatically.
+Then rerun branch preview and approve that new run separately.
 If main Apply was canceled, start or rerun it separately after reviewing preview, then approve it.
+Further pushes before the follow-up still attempt initialization. These attempts fail if the stack exists, by design.
 No enable flag or new GitHub App is used. Reviewer `mickmister` and no administrator bypass remain required.
 
 Local checks for this initialization change:
 
 - `python3 scripts/validate.py`: passed, including the new bootstrap workflow validator.
-- `python3 -m unittest discover -s tests -v`: all 25 tests passed.
+- `python3 -m unittest discover -s tests -v`: all 27 tests passed.
 - `.cache/actionlint -shellcheck= .github/workflows/*.yml`: no diagnostics.
 - `python3 -m compileall -q scripts tests`: passed.
 - `bash -n scripts/*.sh`: passed.
 - `git diff --check`: passed.
 
-Cached schema/actionlint tools came from sibling `repo-ops-preview` and matched their pinned hashes.
+Cached schema/actionlint tools came from sibling `repo-ops-bootstrap` and matched their pinned hashes.
+Initial actionlint extraction failed because the filesystem was full. The truncated binary failed to run.
+The final checks used the complete sibling binary through a local cache symlink.
+Its SHA256 matched the binary streamed from the checksum-verified archive. The final actionlint run passed.
 Tests mock CLI processes for exact argv, absent/invalid storage inputs, version mismatch, login failure, and init failure.
 They also cover existing-stack diagnostics, timeout/exception suppression, no later mutation, and no PAT requirement.
+Event tests accept push and dispatch on main and nested branches.
+They reject deleted or malformed pushes, PR events, schedules, tags, and malformed dispatch before any API fetch or CLI call.
 Workflow mutation tests reject changed triggers, approvals, concurrency, checkout, pins, secrets, and failure bypasses.
 All existing schema, R2, routing, and secretless PR tests remain.
 No native engine smoke was repeated. No authenticated API, provider, or storage operation ran.

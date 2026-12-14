@@ -2,9 +2,11 @@
 
 ## 1. Bootstrap before approval (owner only)
 
-Withhold preview/apply approval until bootstrap is complete, and after the merge cancel any preview/apply run that is only waiting for approval and has not started Pulumi.
-Waiting runs can hold the shared workflow-level concurrency slot; withholding approval alone can block initialization.
-Make sure no active operation is running before dispatching initialization. Do not cancel an actively running Pulumi update or force unlock.
+Withhold preview/apply approval until bootstrap is complete.
+Both workflows temporarily trigger on branch push and share one concurrency slot. Their order is not guaranteed.
+If preview or main Apply holds the slot while awaiting approval, cancel that run only before Pulumi starts.
+Withholding approval alone can block initialization. Then approve the reviewed initialization run.
+Do not cancel active writers or force unlock. Wait for active operations to finish.
 There is no enable switch. The separate `Initialize stack` workflow needs its own environment approval.
 The parent/operator creates the public `mickmister/repo-ops` repository and remote.
 This project does not create them.
@@ -161,7 +163,7 @@ custom endpoint overrides). Set `AWS_REGION=auto`. With `R2_ACCOUNT_ID`,
 `AWS_SECRET_ACCESS_KEY`, and `PULUMI_CONFIG_PASSPHRASE` already exported:
 
 ```sh
-# Optional trusted-workstation alternative to the manual Initialize stack workflow.
+# Optional trusted-workstation alternative to the Initialize stack workflow.
 pulumi login "$PULUMI_BACKEND_URL"
 pulumi stack init prod --secrets-provider passphrase
 pulumi stack select prod
@@ -185,20 +187,29 @@ These reports do not establish which URL, prefix, or name contains that stack.
 If an existing stack is suspected, inspect those values privately before initialization.
 Do not create an unrelated stack to hide a selection failure.
 
-1. Merge `.github/workflows/initialize-stack.yml` and its scripts into default `main`.
-   GitHub enables `workflow_dispatch` only after the default branch contains the workflow.
-2. After the merge, cancel any preview/apply run that is only waiting for environment approval and has not started Pulumi, including the main Apply run from that merge.
-   A waiting run can hold the shared workflow-level concurrency slot and block initialization. Withholding approval alone is not enough.
-3. Make sure no active operation is running. Do not cancel an actively running Pulumi update or force unlock; wait for it to finish before proceeding.
-   Make sure that the existing storage, stack, and passphrase secrets identify the intended stack.
-4. In Actions, select `Initialize stack` and run it on a reviewed current branch.
-   Avoid competing pushes during bootstrap: additional pushes can supersede a fresh pending run.
-5. Approve that run in `repo-ops-admin` as `mickmister`, with administrator bypass disabled.
-6. If initialization fails, inspect the backend and stack privately before retrying.
-7. After successful initialization, rerun or start the branch preview and approve the new run separately.
-8. After reviewing preview, start or rerun main Apply separately if it was canceled, then approve that current run.
+Temporary push mode creates an initialization run on every branch push, including before the PR merges.
+No default-`main` merge is required for push-triggered initialization.
+Manual `workflow_dispatch` is optional after merge only. GitHub requires the workflow definition on the default branch for manual dispatch.
+Both initialization and preview/apply trigger on push. Their shared concurrency slot does not guarantee run order.
 
-This workflow accepts no inputs and rejects tags and events other than manual dispatch.
+1. Make sure that the existing storage, stack, and passphrase secrets identify the intended stack.
+2. Push the reviewed branch to create the initialization run before merge.
+3. If preview or main Apply holds the slot while awaiting approval, cancel that run only before Pulumi starts.
+   Withholding approval alone can block initialization.
+4. Wait for any active operation to finish. Do not cancel active writers or force unlock.
+5. Review the exact branch workflow and scripts before approval.
+6. Approve `Initialize stack` in `repo-ops-admin` as `mickmister`, with administrator bypass disabled.
+7. If initialization fails, inspect the backend and stack privately before retrying.
+8. After the first successful live initialization, first restore initialization to manual-only through a reviewed follow-up commit.
+9. Then rerun branch preview and approve the new run separately.
+10. After reviewing preview, start or rerun main Apply separately if it was canceled.
+11. Approve that current main run separately.
+
+Avoid competing pushes during bootstrap. Pending runs can supersede each other.
+If a pending initialization run is replaced, rerun initialization when the slot is available.
+Do not restore manual-only before success. This patch does not restore it automatically.
+Further pushes before the follow-up still attempt initialization. These attempts fail if the stack exists, by design.
+This workflow accepts no inputs. It permits nondeleted branch pushes and manual branch dispatch, but rejects PR events and tags.
 It uses the same non-canceling `repo-ops-admin-apply` concurrency group as normal operations.
 It checks repository identity, branch syntax, and the current branch SHA after approval.
 It installs CLI `3.153.1` through the pinned official action in install-only mode.
@@ -221,7 +232,7 @@ never test contention against production or force-unlock an active writer.
 Rehearse off-bucket export/import/restore per section 5, retaining evidence
 privately. No local validation here proves those remote behaviors. Bootstrap,
 key setup and these live storage tests remain owner actions, not automatic CI tests.
-The separate manual initialization workflow performs only the explicitly approved empty stack initialization.
+The separate initialization workflow performs only the explicitly approved empty stack initialization.
 
 ## 3. PAT and creation proof
 

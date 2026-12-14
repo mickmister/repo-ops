@@ -149,7 +149,7 @@ def bootstrap_workflow(doc):
         "PULUMI_CONFIG_PASSPHRASE": "${{ secrets.PULUMI_CONFIG_PASSPHRASE }}",
     }
     expected = {
-        "name": "Initialize stack", "on": {"workflow_dispatch": ""},
+        "name": "Initialize stack", "on": {"push": {"branches": ["**"]}, "workflow_dispatch": ""},
         "permissions": {"contents": "read"},
         "concurrency": {"group": "repo-ops-admin-apply", "cancel-in-progress": "false"},
         "jobs": {"initialize": {
@@ -157,7 +157,8 @@ def bootstrap_workflow(doc):
             "if": ("github.repository == 'mickmister/repo-ops' && "
                    "github.repository_owner == 'mickmister' && "
                    "startsWith(github.ref, 'refs/heads/') && "
-                   "github.event_name == 'workflow_dispatch'"),
+                   "(github.event_name == 'workflow_dispatch' || "
+                   "(github.event_name == 'push' && github.event.deleted == false))"),
             "environment": "repo-ops-admin", "runs-on": "ubuntu-24.04",
             "timeout-minutes": "10",
             "steps": [

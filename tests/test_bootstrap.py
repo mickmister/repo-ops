@@ -53,6 +53,35 @@ class BootstrapTests(unittest.TestCase):
         for private in ("private diagnostic", self.env["PULUMI_BACKEND_URL"], "agent-secret"):
             self.assertNotIn(private, self.log.getvalue())
 
+    def test_push_and_dispatch_on_main_and_nested_branches(self):
+        for event, deleted in (("push", "false"), ("workflow_dispatch", "null")):
+            for ref in ("refs/heads/main", "refs/heads/topic/deep/bootstrap"):
+                with self.subTest(event=event, ref=ref):
+                    self.env.update(GITHUB_EVENT_NAME=event, EVENT_DELETED=deleted, GITHUB_REF=ref)
+                    self.calls = []
+                    self.assertEqual(self.invoke(), 0)
+                    self.assertEqual([call[0][1] for call in self.calls], ["version", "login", "stack"])
+                    self.assertEqual(self.calls[-1][0][2], "init")
+
+    def test_rejected_events_and_tags_never_fetch_or_reach_cli(self):
+        original = self.env.copy()
+        cases = [
+            {"GITHUB_EVENT_NAME": "push", "EVENT_DELETED": deleted}
+            for deleted in ("true", "null", "", "False")
+        ] + [
+            {"GITHUB_EVENT_NAME": event} for event in ("pull_request", "pull_request_target", "schedule")
+        ] + [
+            {"GITHUB_EVENT_NAME": event, "EVENT_DELETED": deleted, "GITHUB_REF": "refs/tags/v1"}
+            for event, deleted in (("push", "false"), ("workflow_dispatch", "null"))
+        ] + [{"EVENT_DELETED": "false"}]
+        for case in cases:
+            with self.subTest(case=case):
+                self.env = dict(original, **case)
+                fetch = Mock()
+                self.assertEqual(self.invoke(fetch=fetch), 1)
+                fetch.assert_not_called()
+                self.assertEqual(self.calls, [])
+
     def test_reviewed_non_main_dispatch_and_override_isolation(self):
         self.env.update(GITHUB_REF="refs/heads/topic/新#100%", AWS_PROFILE="untrusted",
                         AWS_SESSION_TOKEN="untrusted", PULUMI_ACCESS_TOKEN="untrusted",
@@ -85,7 +114,7 @@ class BootstrapTests(unittest.TestCase):
                     self.assertEqual(self.calls, [])
         for key, value in (("R2_ACCOUNT_ID", "b" * 32), ("AWS_REGION", "us-east-1"),
                            ("PULUMI_BACKEND_URL", "https://private.invalid"),
-                           ("GITHUB_EVENT_NAME", "push"), ("GITHUB_REF", "refs/tags/main"),
+                           ("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_REF", "refs/tags/main"),
                            ("GITHUB_REPOSITORY", "wrong/repo"), ("GITHUB_REPOSITORY_OWNER", "wrong"),
                            ("PULUMI_COMMAND", "init")):
             self.env = dict(original, **{key: value})
@@ -133,7 +162,11 @@ class BootstrapStaticTests(unittest.TestCase):
         original = validate.load(ROOT / ".github/workflows/initialize-stack.yml")
         validate.bootstrap_workflow(original)
         mutations = [
+            lambda d: d["on"].pop("push"),
             lambda d: d["on"].update(push={}),
+            lambda d: d["on"].update(push={"branches": ["main"]}),
+            lambda d: d["on"]["push"].update(tags=["**"]),
+            lambda d: d["on"].pop("workflow_dispatch"),
             lambda d: d["on"].update(pull_request={}),
             lambda d: d["on"].update(schedule=[]),
             lambda d: d["on"].update(workflow_dispatch={"inputs": {"stack": {}}}),
@@ -142,6 +175,12 @@ class BootstrapStaticTests(unittest.TestCase):
             lambda d: d["concurrency"].update({"cancel-in-progress": "true"}),
             lambda d: d["jobs"]["initialize"].update(environment="other"),
             lambda d: d["jobs"]["initialize"].update({"if": "true"}),
+            lambda d: d["jobs"]["initialize"].update({
+                "if": d["jobs"]["initialize"]["if"].replace(" && github.event.deleted == false", "")}),
+            lambda d: d["jobs"]["initialize"].update({
+                "if": d["jobs"]["initialize"]["if"].replace("startsWith(github.ref, 'refs/heads/')", "true")}),
+            lambda d: d["jobs"]["initialize"].update({
+                "if": d["jobs"]["initialize"]["if"].replace("'workflow_dispatch'", "'pull_request'")}),
             lambda d: d["jobs"]["initialize"].update({"timeout-minutes": "100"}),
             lambda d: d["jobs"]["initialize"].update({"runs-on": "self-hosted"}),
             lambda d: d["jobs"]["initialize"].update(env={"GITHUB_TOKEN": "${{ secrets.REPO_OPS_PAT }}"}),

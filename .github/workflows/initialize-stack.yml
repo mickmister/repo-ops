@@ -1,5 +1,8 @@
 name: Initialize stack
 on:
+  # Temporary until the first successful live bootstrap. Restore manual-only afterward.
+  push:
+    branches: ['**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +16,8 @@ jobs:
       github.repository == 'mickmister/repo-ops' &&
       github.repository_owner == 'mickmister' &&
       startsWith(github.ref, 'refs/heads/') &&
-      github.event_name == 'workflow_dispatch'
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.event.deleted == false))
     environment: repo-ops-admin
     runs-on: ubuntu-24.04
     timeout-minutes: 10

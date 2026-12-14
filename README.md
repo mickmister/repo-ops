@@ -52,7 +52,7 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 - `Pulumi.yaml`: inert production foundation.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
 - `.github/workflows/apply.yml`: owner-approved branch preview or main apply, serialized across one stack.
-- `.github/workflows/initialize-stack.yml`: manual, owner-approved empty stack initialization only.
+- `.github/workflows/initialize-stack.yml`: temporary branch-push and manual, owner-approved empty stack initialization only.
 - `scripts/bootstrap.py`: shared input/current-head guards, exact CLI version, login, and fixed stack initialization.
 - `scripts/preflight.py`: post-approval identity, input, branch/command, and current-branch checks.
 - `scripts/validate.py`, `tests/`: bounded schema/security checks and negative cases.
@@ -87,17 +87,21 @@ Nothing here provisions its own R2 bucket, token, GitHub environment, or initial
 The separate `Initialize stack` workflow can initialize the configured empty stack.
 It cannot run the Pulumi program or manage GitHub resources. It receives no owner or agent PAT.
 It shares `repo-ops-admin` approval and the non-canceling concurrency group with preview/apply.
-It has no push, PR, schedule, backend, stack, or mode input.
+It temporarily runs on every branch push and retains manual dispatch with no inputs. PR events, tags, and deleted pushes cannot initialize.
 
-Merge this workflow into default `main` first. GitHub enables manual dispatch only after the default branch contains it.
-After the merge, cancel any preview/apply run that is only waiting for environment approval and has not started Pulumi, including the main Apply run from the merge.
-A run waiting for approval can hold the shared workflow-level concurrency slot and block initialization; withholding approval alone is not enough.
-Make sure no active operation is running before dispatching initialization. Do not cancel an actively running Pulumi update or force unlock.
-Run `Initialize stack` on a reviewed current branch and approve `repo-ops-admin`.
+A branch push creates the bootstrap run before merge. This temporary push mode does not require a default-`main` merge.
+Manual `workflow_dispatch` remains optional after merge. GitHub requires the workflow definition on the default branch for manual dispatch.
+Both preview/apply and initialization trigger on push and share one concurrency slot. Their order is not guaranteed.
+If preview or main Apply holds the slot while awaiting approval, cancel that run only before Pulumi starts.
+Withholding approval alone can block initialization. Then approve `Initialize stack` in `repo-ops-admin` after reviewing its exact branch source.
+Do not cancel active writers or force unlock. Wait for active operations to finish.
 Use the existing environment secrets. No enable flag is needed.
-Avoid competing pushes during bootstrap: additional pushes can supersede a fresh pending run.
-After initialization completes, rerun or start the branch preview and approve that new run separately.
+Avoid competing pushes during bootstrap. Pending runs can supersede each other. Rerun initialization if its pending run is replaced.
+After the first successful live initialization, first restore initialization to manual-only through a reviewed follow-up commit.
+Do not restore manual-only before success. This patch does not restore it automatically.
+Then rerun branch preview and approve that new run separately.
 If main Apply was canceled, start or rerun it separately after reviewing preview, then approve it.
+Further pushes before the follow-up still attempt initialization. These attempts fail if the stack exists, by design.
 If a stack already exists or its URL, prefix, or name is uncertain, inspect it privately first.
 Do not create an unrelated stack to bypass a selection failure.
 **Cloudflare R2 is the selected state backend**, using its S3 API with region `auto`,

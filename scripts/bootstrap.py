@@ -10,7 +10,7 @@ import preflight
 
 
 def check_inputs(env):
-    preflight.check_identity(env, dispatch_only=True)
+    preflight.check_identity(env)
     preflight.check_storage(env)
     if "PULUMI_COMMAND" in env:
         raise ValueError("No command override allowed")
