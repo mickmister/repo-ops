@@ -51,8 +51,14 @@ selects `LocalWorkspace.selectStack` when `upsert` is false, not create-or-selec
 Its `action.yml` documents backend URL, refresh and PR/summary output switches.
 Automation API implementation:
 https://github.com/pulumi/pulumi/blob/v3.153.1/sdk/nodejs/automation/stack.ts
-uses `up --yes --skip-preview`. Thus CI is an owner-approved update, **not a
-preview/plan approval mechanism**. No privileges enter PR validation.
+uses `up --yes --skip-preview` for main. For non-main branches, the action calls
+`stack.preview(config.options)`. Its `src/config.ts` maps `refresh` into those
+options. CLI 3.153.1 `Stack.preview` appends `--refresh` when that option is true.
+Thus branch runs use `preview --refresh`, not a separate `stack.refresh` call.
+Main runs use `up --refresh` without another preview approval. No privileges enter
+PR validation. Preview does not write GitHub resources, but backend metadata and
+lock activity can still write to R2. Branch code receives the admin PAT after
+approval, so preview is not a sandbox.
 
 Protection semantics: Pulumi `protect` prevents deletion/replacement, not in-place
 changes. Removing a declaration remains a protected deletion attempt until the
@@ -61,43 +67,70 @@ not default-preserving discovery. See
 https://www.pulumi.com/docs/iac/concepts/options/protect/ and
 https://www.pulumi.com/docs/iac/concepts/options/import/ .
 
-## Secret-input migration checks
+## Branch preview and main apply checks
 
-All configurable workflow inputs now use protected `repo-ops-admin` environment
-secrets. The job guard contains only repository, owner, and main conditions.
-GitHub requires environment approval before the secret enable gate can run.
-Only exact `true` enables preflight and apply. Missing and false values skip both.
-The gate emits only fixed boolean output. Apply also requires preflight success
-through GitHub's implicit `success()` condition.
+Every branch push matches `branches: ['**']`, including nested names. Tags do not
+match. The job rejects deleted pushes before environment approval. Dispatch has
+no mode inputs and follows the selected branch. Both modes use `repo-ops-admin`.
+Only exact `refs/heads/main` maps to `up`. Valid non-main branch refs map to
+`preview`. There is no enable flag or replacement switch.
 
-New local checks for this migration:
+Preflight uses Git's `check-ref-format` semantics instead of an ASCII allowlist.
+It binds the command to the actual `GITHUB_REF`, rejects unsupported events, and
+requires all credentials. It reads the singular `/git/ref/heads/...` endpoint with
+the read-only workflow token. It encodes special characters without shell
+interpolation. Exact response ref, commit type, and SHA must match.
+Failures emit a generic message, without backend URL, stack, or API diagnostics.
+GitHub's implicit `success()` condition blocks the action if preflight fails.
 
-- Reused ignored validation tools from the existing R2 worktree cache. The schema
-  and actionlint archive matched the pinned SHA256 hashes in `scripts/fetch-validation.sh`.
-- `python3 scripts/validate.py`: passed. The validator requires the exact gate,
-  both consumer conditions, secret mappings, immutable checkout, and pinned action/runtime.
-- `python3 -m unittest discover -s tests -v`: 14 tests passed. New tests execute
-  the gate with missing, empty, false, exact true, mixed-case, whitespace, newline,
-  injection-like, and wildcard inputs. Only exact true produces `enabled=true`.
-  Standard output and standard error stay empty in each case.
-- Negative cases reject removed or weakened consumer conditions, `always()` bypass,
-  changed gate code/ID/source, reordered or missing steps, extra steps, preflight
-  `continue-on-error`, variable substitutions, and replacement of the read-only token.
+All Pulumi operations share one non-canceling concurrency group and one stack.
+GitHub can replace pending runs. This does not guarantee execution of every
+commit. The freshness guard remains necessary and is not a branch lock.
+
+The parent reported environment reviewer `mickmister`, self-review prevention off,
+and administrator bypass off. The reported selected branch rule permits only `main`,
+ID `70419776`. The bot has Write access, not admin. The owner must set
+`Deployment branches and tags` to `No restriction` in the UI.
+Keep reviewer `mickmister`, self-review prevention off, and administrator bypass off.
+This permits all branch names at the environment layer, including arbitrary slash depths.
+No branch-pattern depth coverage or recursive matching proof is required.
+It also removes environment-level tag filtering. This workflow excludes tags through
+its branch-only push trigger and job/preflight ref guards, not environment policy.
+Future workflows that use this environment need equivalent tag guards.
+No remote setting changed or live environment test ran here. See RUNBOOK for owner setup.
+
+Local verification uses the pinned schema and actionlint cache from sibling
+`repo-ops-secrets`. The validator and negative tests cover exact routing, trigger
+and job guards, immutable checkout, input wiring, missing credentials, preflight
+failure bypasses, stale or absent branch heads, and special-character URLs.
+Existing provider schema and R2 URL cases remain in place.
+
+Local results for this change:
+
+- `python3 scripts/validate.py`: passed.
+- `python3 -m unittest discover -s tests -v`: all 17 tests passed.
 - `.cache/actionlint -shellcheck= .github/workflows/*.yml`: no diagnostics.
-- `python3 -m compileall -q scripts tests`, `bash -n scripts/*.sh`, and
-  `git diff --check`: passed.
+- `python3 -m compileall -q scripts tests`: passed.
+- `bash -n scripts/*.sh`: passed.
+- `git diff --check`: passed.
 
-These checks used local Python 3.11.2 and PyYAML 6.0. They did not run GitHub
-Actions or prove protected environment configuration. No credentials or authenticated
-APIs were used. No provider or storage operation ran. The native engine smoke
-was not repeated for this workflow-only change. Earlier smoke results remain
-historical evidence, not new results.
+The reused schema and actionlint archive matched their pinned SHA256 hashes.
+The mocked HTTP test confirms the encoded exact-ref request and generic failure
+output for a deleted branch. These are local tests, not live API evidence.
 
-Authenticated preview, invitation acceptance, production adoption, and production
-resource policies remain pending. `AGENT_GITHUB_PAT` is only for invitation
-acceptance with classic `repo:invite`, stored in the protected environment.
-No workflow reads it yet. `REPO_OPS_PAT` remains the owner admin credential.
-Native squash auto-merge is the chosen merge path. No workflow merges PRs.
+These checks do not run GitHub Actions or prove environment configuration.
+No credentials, authenticated APIs, providers, or storage operations are used.
+The native engine smoke does not need repetition for this workflow change.
+Earlier smoke results remain historical evidence, not new results.
+Live authenticated preview requires an existing R2 stack initialized separately
+by the owner. No live preview or bootstrap is claimed.
+
+Review the exact branch workflow and program before approval. Non-main preview
+receives the same admin PAT as main apply. Public logs can show nonsecret private
+metadata. Keep the public inventory approval described in README and RUNBOOK.
+Invitation acceptance, production adoption, and production resource policies
+remain pending. `AGENT_GITHUB_PAT` is not wired into any workflow.
+Native squash auto-merge remains the merge path. No workflow merges PRs.
 
 ## R2 compatibility evidence (prior adaptation)
 
@@ -152,7 +185,7 @@ jurisdiction) are operator inputs, not provisioned resources.
 No fake-S3 loopback test was added: the source establishes option compatibility,
 not live R2 behavior. **No remote R2 login, stack creation, write/list/read/delete,
 lock contention/release, export/import or restore test has run.** These remain
-explicit owner gates with actual bucket-scoped keys before enabling. Never infer
+explicit owner gates with actual bucket-scoped keys before approving CI. Never infer
 remote locking/backup protection from the local engine smoke or Python tests.
 
 ## Earlier foundation checks (historical, before R2 adaptation)
@@ -234,7 +267,8 @@ Pending owner proof: private R2 bucket/public access OFF, bucket-scoped Object R
 off-bucket export/restore rehearsal and passphrase escrow; stack initialization;
 actual PAT identity/expiry/scope and `/user/repos` creation; personal protection/
 account-plan support and collaborator invitation; exact environment required
-reviewer/branch/no-tag/self-review settings; blocked unapproved run; current-main
-approval/apply flow; CI tools on hosted runner; safe import/no-change preview
+reviewer/`No restriction`/self-review/no-admin-bypass configuration; this workflow's tag rejection;
+blocked unapproved run; current-branch
+approval/preview and main approval/apply flows; CI tools on hosted runner; safe import/no-change preview
 against real settings. No AWS OIDC or live provisioning is implemented. Never mark
 these gates complete from offline tests or infer remote settings changes from docs.

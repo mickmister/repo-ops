@@ -9,11 +9,24 @@ Sigstore integration, Pulumi Cloud, or Git-backed state.
 
 `Pulumi.yaml` registers only a GitHub provider scoped to `mickmister`, pinned to
 **6.6.0**. It does **not** discover, import, create, change, or delete any repository.
-Preflight and apply stay OFF unless the `repo-ops-admin` environment secret
-`REPO_OPS_ENABLED` is exactly `true`. GitHub requires environment approval before
-this secret gate can run, even when the secret is missing or `false`.
-The gate emits only a fixed `true` or `false` result, never the secret value.
+Every branch push requests approval through the `repo-ops-admin` environment.
+Non-main branches run `pulumi preview --refresh`. Exact `main` runs `pulumi up`
+with refresh, without a separate preview approval. Manual dispatch follows the
+same branch routing and has no mode input. Tags and deleted pushes cannot run.
 All configurable inputs use protected environment secrets, not GitHub variables.
+There is no enable switch. Missing inputs fail preflight after approval.
+
+The owner must set `repo-ops-admin` → `Deployment branches and tags` to
+`No restriction`. This permits every branch name, including arbitrary slash depths.
+Keep `mickmister` as the required reviewer. Keep administrator bypass disabled.
+This also removes environment-level tag filtering. This workflow excludes tags
+through its branch-only push trigger and job/preflight ref guards, not environment policy.
+Future workflows that use this environment need equivalent tag guards.
+The parent reported main-only deployment rules. No remote configuration changed here.
+See [RUNBOOK.md](RUNBOOK.md) for owner setup.
+Before approval, review that branch's workflow, scripts, and Pulumi program.
+Preview receives the same admin PAT as apply. It does not sandbox arbitrary branch
+code. Public logs can expose nonsecret private inventory and provider metadata.
 
 `examples/disposable/Pulumi.yaml` is a separate, opt-in project demonstrating a
 real public repository, initialized/renamed default branch `main`, owner CODEOWNERS,
@@ -37,8 +50,8 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 
 - `Pulumi.yaml`: inert production foundation.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
-- `.github/workflows/apply.yml`: main-only, environment-approved, serialized apply.
-- `scripts/preflight.py`: post-approval fail-closed identity/input/current-main checks.
+- `.github/workflows/apply.yml`: owner-approved branch preview or main apply, serialized across one stack.
+- `scripts/preflight.py`: post-approval identity, input, branch/command, and current-branch checks.
 - `scripts/validate.py`, `tests/`: bounded schema/security checks and negative cases.
 - [RUNBOOK.md](RUNBOOK.md): exact bootstrap, adoption, recovery, and storage decisions.
 - [docs/verification.md](docs/verification.md): pinned sources, semantics, evidence limits.
@@ -66,7 +79,7 @@ inside a network namespace with fake credentials. It never runs `up` or contacts
 GitHub/S3. It deliberately supports only the initial provider-only fixture and is
 not part of adoption validation. See `docs/verification.md` for evidence and limits.
 
-**Bootstrap outside this project before enabling.** Nothing here provisions its
+Bootstrap outside this project before approving a run. Nothing here provisions its
 own R2 bucket, token, GitHub environment, or initial repository protection.
 **Cloudflare R2 is the selected state backend**, using its S3 API with region `auto`,
 a separately checked `R2_ACCOUNT_ID`, and one canonical `PULUMI_BACKEND_URL`:
@@ -92,7 +105,12 @@ Private repositories remain in scope
 when their declared names/settings and public log exposure are knowingly approved;
 a separate private inventory is an option for confidential metadata.
 Read the runbook in full before supplying any credential.
-Authenticated preview, invitation acceptance, production adoption, and production
-resource policies remain pending. `AGENT_GITHUB_PAT` is only for invitation
+Live authenticated preview still needs a separately initialized R2 stack and owner
+approval. No live preview ran here. Preview can read GitHub resources but must not
+write them. Backend metadata and lock activity are not GitHub resource changes.
+All Pulumi runs share one non-canceling concurrency group. GitHub can replace
+pending runs, so not every pushed commit necessarily executes. Preflight rejects
+a run whose exact triggering branch no longer points to its immutable SHA.
+Invitation acceptance, production adoption, and production resource policies remain pending. `AGENT_GITHUB_PAT` is only for invitation
 acceptance and is not wired into any workflow. Use native squash auto-merge after
 required reviews and checks. No workflow merges PRs.

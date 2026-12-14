@@ -1,9 +1,10 @@
 # Operator runbook
 
-## 1. Bootstrap while disabled (owner only)
+## 1. Bootstrap before approval (owner only)
 
-Leave the protected environment secret `REPO_OPS_ENABLED` unset or `false`. The parent/operator creates the public
-`mickmister/repo-ops` repository and remote; this project does not do so.
+Withhold environment approval until bootstrap is complete. There is no enable switch.
+The parent/operator creates the public `mickmister/repo-ops` repository and remote.
+This project does not create them.
 
 1. Review all workflow/scripts before merging to `main`. Install `.github/CODEOWNERS`
    with `* @mickmister`. Outside this stack, protect exact branch `main`: require a
@@ -16,30 +17,44 @@ Leave the protected environment secret `REPO_OPS_ENABLED` unset or `false`. The 
 2. Create environment **repo-ops-admin** in Settings → Environments. Required
    reviewer: **mickmister**. **Prevent self-review: OFF** (the solo owner must be
    able to approve their own manual dispatch). Disable administrator bypass of
-   environment protection where supported. Deployment branches/tags: **Selected
-   branches and tags**, add a **branch** rule named exactly **main**; add **no tag
-   rules**, no wildcards, and do not use "all branches". Confirm this configuration
-   independently; merely naming an environment in YAML does not establish it.
+   environment protection where supported. The parent inspected required reviewer
+   `mickmister`, `prevent_self_review: false`, and `can_admins_bypass: false`.
+   The parent reported that selected deployment rules allow only branch `main` (rule `70419776`).
+   Set `Deployment branches and tags` to `No restriction`.
+   Keep required reviewer `mickmister`, self-review prevention off, and administrator bypass off.
+   The bot has Write access, not administrator access. The owner must make this UI change.
+   No environment configuration changed here.
+
+   `No restriction` permits every branch name, including names with arbitrary slash depths.
+   It does not require branch patterns or proof of recursive pattern matching.
+   It also removes environment-level tag filtering. This environment policy does not exclude tags.
+   This workflow excludes tags through its branch-only push trigger and job/preflight ref guards.
+   Future workflows that use `repo-ops-admin` need equivalent tag guards.
+   Before approving operations, make sure that top-level and deeply nested branches can request approval.
+   Make sure that this workflow rejects tag refs before credential use.
 3. Environment approval is required for **every run**, including pushes, retries,
-   manual dispatch, and any future privileged preview. Never move the PAT to a
+   manual dispatch, and branch previews. Never move the PAT to a
    repository secret available to ordinary workflows. Fork workflow-run approval
    is NOT environment approval. Never add `pull_request_target` or an admin PR
-   preview. A malicious merged workflow can use privileged credentials after
-   approval: owner review of workflow/script changes is the trust boundary.
+   preview event. Review the exact branch workflow, scripts, and Pulumi program
+   before approval. Non-main previews receive the same admin PAT and backend keys
+   as main applies. Preview is not a sandbox for arbitrary branch code.
+   A malicious branch can use those credentials after approval.
 4. Provision dedicated private R2 state storage externally as below, then initialize
    an existing stack. Create a dedicated expiring PAT. Configure environment
    inputs below. Confirm an unapproved deployment cannot reach secrets.
-5. After all gates and backup/credential tests pass, set the `repo-ops-admin` environment secret `REPO_OPS_ENABLED` to exact `true`.
-   Dispatch Apply on `main`. Approve that exact run in `repo-ops-admin`.
-   Make sure that the initial provider-only update has no GitHub resource changes.
-   Do not approve stale queued deployments. Preflight rejects an approved SHA that is no longer current main.
+5. After bootstrap and credential tests pass, push a non-main branch for authenticated preview.
+   Approve that exact run in `repo-ops-admin` after reviewing its source.
+   Make sure that the initial provider-only preview has no GitHub resource changes.
+   After review, merge to `main` and approve its real apply separately.
+   Do not approve stale queued deployments. Preflight requires the exact triggering branch's current SHA.
 
-GitHub prohibits secrets in `jobs.if`. The job guard checks repository, owner, and
-main only. Environment approval occurs before the enable gate can read the secret.
-A missing or false secret does not avoid the approval request. After approval,
-only exact `true` enables preflight and apply. Every other value skips both.
-The gate writes only fixed `enabled=true` or `enabled=false` output, not secret text.
-Apply also requires preflight success. No credentials enter summaries or artifacts.
+The job guard rejects wrong repositories, tags, unsupported events, and deleted
+pushes before environment jobs. Checkout uses the immutable event SHA without
+persisted credentials. Preflight binds `up` to exact `refs/heads/main` and `preview`
+to valid non-main branch refs. Manual dispatch has no command input.
+Both modes require preflight success. Missing credentials fail closed after approval.
+No credentials enter summaries or artifacts.
 
 GitHub cannot self-approve a PR authored by the same user. The intended flow is an
 agent-authored PR → owner approval → native squash auto-merge after required checks.
@@ -112,7 +127,6 @@ Configure these names exactly:
 
 | Location | Name | Value |
 | --- | --- | --- |
-| Environment secret | `REPO_OPS_ENABLED` | unset/`false` until fully bootstrapped, then `true` |
 | Environment secret | `PULUMI_BACKEND_URL` | exact R2 URL above with actual bucket/prefix/account |
 | Environment secret | `PULUMI_STACK` | existing unqualified DIY stack, e.g. `prod` |
 | Environment secret | `R2_ACCOUNT_ID` | actual 32-character lowercase hex account ID; global endpoint only |
@@ -156,7 +170,7 @@ has been performed. If the wrong backend/passphrase/stack is supplied, stop. CI'
 creates a stack or defaults to Cloud. Preflight rejects missing/blank credentials,
 passphrase, backend, region or stack before the action starts.
 
-**Remaining live storage gate (owner only, before enable):** with actual
+Remaining live storage gate (owner only, before approving CI): with actual
 bucket-scoped keys on the trusted workstation, verify login and select/init of a
 separate disposable stack, successful synthetic state writes and list/read/export,
 then deletion/lock release. Verify the private endpoint/account and absence of
@@ -288,29 +302,37 @@ outputs or logs; do not enable Pulumi debug output.
 
 ## 5. Daily operation and recovery
 
-Agent proposes YAML → secretless PR Validate → owner review → native squash auto-merge.
-Apply waits for owner environment approval before the secret enable gate runs.
-If enabled, preflight runs after checkout of the immutable event SHA without
-persisted credentials. Preflight uses the read-only workflow token
-to compare SHA to current main and checks fixed owner/repo/ref/enable/input guards.
-The PAT is used only inside this job. Apply refreshes then updates; the action uses
-Automation API `up`, which passes `--skip-preview`. There is **no workflow plan
-preview or separately approved saved plan**. Owner reviews source before releasing
-credentials; use owner-only local preview if a detailed plan is needed. No
-privileged PR preview is provided. Runs serialize with cancel-in-progress false,
-a 30-minute timeout and Pulumi's backend locking; never cancel an active update to
-make a newer run go first. Main could advance just after the freshness check; it
-is a point-in-time check, not a GitHub branch lock. Each later run still requires
-approval. GitHub may replace pending concurrency jobs; re-dispatch current main.
+A non-main branch push requests owner approval for preview. A main push requests
+owner approval for real apply. Secretless PR Validate remains separate.
+Review branch source before releasing credentials to either mode.
+Preflight uses the read-only workflow token to read the exact triggering branch's
+current ref through the singular Git ref endpoint. It encodes Unicode, `#`, and
+`%` in branch URLs. Missing, deleted, or stale heads block both modes.
+No branch name enters shell code. Preflight logs only generic results on failure.
 
-Authenticated preview, invitation acceptance, production adoption, and production
-resource policies remain pending, not implemented by this secret-input change.
+The pinned action passes `refresh: true` to Automation API preview options.
+Preview runs `preview --refresh`, not a separate state-changing refresh command.
+It must not create, change, or delete GitHub resources. Backend login, metadata,
+locks, or other state bookkeeping can still use R2 credentials and perform writes.
+Do not confuse backend activity with actual GitHub resource changes.
+Main uses Automation API `up --yes --skip-preview --refresh`. There is no redundant
+main preview approval, saved plan, stack creation, export, or artifact step.
+
+All previews and applies share one non-canceling concurrency group and one stack.
+The timeout is 30 minutes. Pulumi backend locking adds another writer guard.
+Never cancel an active update to make a newer run go first.
+A branch can advance just after preflight. This is a point-in-time freshness guard,
+not a branch lock. GitHub can replace pending runs, so not every commit executes.
+Keep the freshness guard and re-dispatch the current branch when needed.
+
+Live authenticated preview still requires owner proof and a separately initialized
+R2 stack. Invitation acceptance, production adoption, and production resource
+policies remain pending.
 `AGENT_GITHUB_PAT` belongs in the protected environment for invitation acceptance only.
 It is not an owner admin token and no workflow reads it yet.
 No GitHub Apps or Git backend are used.
 
-On failure: set the environment secret `REPO_OPS_ENABLED` to `false`, withhold approval, inspect safe logs and real remote
-state privately. A timeout can leave partial changes or a lock. Check no runner or
+On failure, withhold further approvals. Inspect safe logs and real remote state privately. A timeout can leave partial changes or a lock. Check no runner or
 local Pulumi update is still active before considering lock recovery. **No automatic
 force unlock**. An owner may use `pulumi cancel --stack NAME` only after confirming
 all writers stopped, then `pulumi refresh --stack NAME` with review, followed by
@@ -330,7 +352,7 @@ backup, outside this repo and outside R2; permissions owner-only, not a synced p
 folder. Do not use `--show-secrets`. Record project/stack/lineage, timestamp, source
 SHA, CLI version and checksum privately; preserve private stack configuration and
 escrow the passphrase separately. Keep multiple dated copies and an offline copy;
-verify readability/checksums and rehearse recovery before enabling. CI deliberately
+make sure that exports are readable and hashes match. Rehearse recovery before approving CI. CI deliberately
 does not publish exports; this backup cadence is an owner responsibility.
 
 For state damage: disable applies, stop all writers, preserve a private export of

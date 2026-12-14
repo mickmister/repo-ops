@@ -1,7 +1,7 @@
-name: Apply
+name: Repo operations
 on:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,33 +10,25 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apply:
+    name: ${{ github.ref == 'refs/heads/main' && 'Apply main' || 'Preview branch' }}
     if: >-
       github.repository == 'mickmister/repo-ops' &&
       github.repository_owner == 'mickmister' &&
-      github.ref == 'refs/heads/main'
+      startsWith(github.ref, 'refs/heads/') &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.event.deleted == false))
     environment: repo-ops-admin
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - name: Read enable secret after environment approval
-        id: enable
-        shell: bash
-        env:
-          REPO_OPS_ENABLED: ${{ secrets.REPO_OPS_ENABLED }}
-        run: |
-          if [[ "$REPO_OPS_ENABLED" == 'true' ]]; then
-            printf '%s\n' 'enabled=true' >> "$GITHUB_OUTPUT"
-          else
-            printf '%s\n' 'enabled=false' >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Recheck identity, current main and required inputs after approval
-        if: steps.enable.outputs.enabled == 'true'
+      - name: Recheck branch, command, current head and required inputs after approval
         env:
-          REPO_OPS_ENABLED: ${{ secrets.REPO_OPS_ENABLED }}
+          PULUMI_COMMAND: ${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}
+          EVENT_DELETED: ${{ toJSON(github.event.deleted) }}
           GH_READ_TOKEN: ${{ github.token }}
           PULUMI_BACKEND_URL: ${{ secrets.PULUMI_BACKEND_URL }}
           PULUMI_STACK: ${{ secrets.PULUMI_STACK }}
@@ -47,11 +39,10 @@ jobs:
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
           GITHUB_TOKEN: ${{ secrets.REPO_OPS_PAT }}
         run: python3 scripts/preflight.py
-      - name: Apply existing stack (no stack creation or PR output)
-        if: steps.enable.outputs.enabled == 'true'
+      - name: Preview branch or apply main to existing stack
         uses: pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58 # v6
         with:
-          command: up
+          command: ${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}
           pulumi-version: 3.153.1
           cloud-url: ${{ secrets.PULUMI_BACKEND_URL }}
           stack-name: ${{ secrets.PULUMI_STACK }}

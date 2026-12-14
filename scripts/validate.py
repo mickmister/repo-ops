@@ -94,36 +94,28 @@ def project(doc, schema):
 
 def workflow(doc):
     need(set(doc["on"]) == {"push", "workflow_dispatch"}, "Privileged trigger")
-    need(doc["on"]["push"] == {"branches": ["main"]}, "Exact main trigger")
+    need(doc["on"]["push"] == {"branches": ["**"]}, "All branch pushes, no tags")
+    need(doc["on"]["workflow_dispatch"] == "", "No dispatch mode inputs")
     need(doc["permissions"] == {"contents": "read"}, "Minimal token")
-    need(doc["concurrency"] == {"group": "repo-ops-admin-apply", "cancel-in-progress": "false"}, "Serial non-cancelling apply")
+    need(doc["concurrency"] == {"group": "repo-ops-admin-apply", "cancel-in-progress": "false"}, "Serial non-cancelling Pulumi operations")
     need(set(doc["jobs"]) == {"apply"}, "Unexpected privileged job")
     job = doc["jobs"]["apply"]
     need(job["environment"] == "repo-ops-admin", "Missing environment")
     guard = " ".join(job["if"].split())
-    need(guard == "github.repository == 'mickmister/repo-ops' && github.repository_owner == 'mickmister' && github.ref == 'refs/heads/main'", "Job guard changed")
+    need(guard == "github.repository == 'mickmister/repo-ops' && github.repository_owner == 'mickmister' && startsWith(github.ref, 'refs/heads/') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.deleted == false))", "Job guard changed")
+    routing = "${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}"
+    need(job["name"] == "${{ github.ref == 'refs/heads/main' && 'Apply main' || 'Preview branch' }}", "Clear operation display")
     need(job["timeout-minutes"] == "30", "Bounded timeout")
     steps = job["steps"]
     need(set(doc) == {"name", "on", "permissions", "concurrency", "jobs"}, "Unexpected workflow field")
-    need(set(job) == {"if", "environment", "runs-on", "timeout-minutes", "steps"}, "Unexpected job field")
+    need(set(job) == {"name", "if", "environment", "runs-on", "timeout-minutes", "steps"}, "Unexpected job field")
     need(job["runs-on"] == "ubuntu-24.04", "Runner changed")
-    need(len(steps) == 4, "Unexpected privileged steps")
-    gate, checkout, preflight, action = steps
-    need({k: v for k, v in gate.items() if k != "name"} == {
-        "id": "enable", "shell": "bash",
-        "env": {"REPO_OPS_ENABLED": "${{ secrets.REPO_OPS_ENABLED }}"},
-        "run": ('if [[ "$REPO_OPS_ENABLED" == \'true\' ]]; then\n'
-                '  printf \'%s\\n\' \'enabled=true\' >> "$GITHUB_OUTPUT"\n'
-                'else\n'
-                '  printf \'%s\\n\' \'enabled=false\' >> "$GITHUB_OUTPUT"\n'
-                'fi\n'),
-    }, "Exact post-approval secret gate required")
+    need(len(steps) == 3, "Unexpected privileged steps")
+    checkout, preflight, action = steps
     need(checkout == {"uses": CHECKOUT, "with": {"ref": "${{ github.sha }}", "persist-credentials": "false"}}, "Checkout safety")
-    need(set(preflight) == {"name", "if", "env", "run"}, "Unexpected preflight field")
-    need(set(action) == {"name", "if", "env", "uses", "with"}, "Unexpected action field")
-    for step in (preflight, action):
-        # No always()/failure() override: implicit success() also requires preflight success.
-        need(step["if"] == "steps.enable.outputs.enabled == 'true'", "Exact enable consumer condition required")
+    # No conditions or continue-on-error: implicit success() blocks the action on failure.
+    need(set(preflight) == {"name", "env", "run"}, "Unexpected preflight field")
+    need(set(action) == {"name", "env", "uses", "with"}, "Unexpected action field")
     need(preflight["run"] == "python3 scripts/preflight.py", "Mandatory post-approval preflight")
     common_env = {
         "PULUMI_BACKEND_URL": "${{ secrets.PULUMI_BACKEND_URL }}",
@@ -135,11 +127,11 @@ def workflow(doc):
         "GITHUB_TOKEN": "${{ secrets.REPO_OPS_PAT }}",
     }
     need(preflight["env"] == dict(common_env,
-         REPO_OPS_ENABLED="${{ secrets.REPO_OPS_ENABLED }}",
+         PULUMI_COMMAND=routing, EVENT_DELETED="${{ toJSON(github.event.deleted) }}",
          GH_READ_TOKEN="${{ github.token }}", PULUMI_STACK="${{ secrets.PULUMI_STACK }}"),
          "Exact preflight secret wiring required")
     need(action["uses"] == PULUMI, "Official action pin")
-    need(action["with"] == {"command": "up", "pulumi-version": "3.153.1", "cloud-url": "${{ secrets.PULUMI_BACKEND_URL }}", "stack-name": "${{ secrets.PULUMI_STACK }}", "upsert": "false", "refresh": "true", "comment-on-pr": "false", "comment-on-summary": "false"}, "Fail-closed apply options")
+    need(action["with"] == {"command": routing, "pulumi-version": "3.153.1", "cloud-url": "${{ secrets.PULUMI_BACKEND_URL }}", "stack-name": "${{ secrets.PULUMI_STACK }}", "upsert": "false", "refresh": "true", "comment-on-pr": "false", "comment-on-summary": "false"}, "Fail-closed apply options")
     need(action["env"] == dict(common_env, GITHUB_OWNER="mickmister", PULUMI_SKIP_UPDATE_CHECK="true"), "Exact action secret wiring required")
 
 

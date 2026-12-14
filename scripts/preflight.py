@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import subprocess
 import urllib.parse
 import urllib.request
 
@@ -18,13 +19,20 @@ def check_inputs(env):
     for key, expected in {
         "GITHUB_REPOSITORY": "mickmister/repo-ops",
         "GITHUB_REPOSITORY_OWNER": "mickmister",
-        "GITHUB_REF": "refs/heads/main",
-        "REPO_OPS_ENABLED": "true",
     }.items():
         if env.get(key) != expected:
             raise ValueError(f"Rejected {key}")
     if env.get("GITHUB_EVENT_NAME") not in ("push", "workflow_dispatch"):
         raise ValueError("Rejected event")
+    branch_ref(env)
+    if env.get("GITHUB_EVENT_NAME") == "push":
+        if env.get("EVENT_DELETED") != "false":
+            raise ValueError("Rejected deleted or malformed push")
+    elif env.get("EVENT_DELETED") != "null":
+        raise ValueError("Rejected dispatch payload")
+    expected = "up" if env["GITHUB_REF"] == "refs/heads/main" else "preview"
+    if env.get("PULUMI_COMMAND") != expected:
+        raise ValueError("Rejected branch/command combination")
     if env.get("GITHUB_API_URL") != "https://api.github.com":
         raise ValueError("Rejected API endpoint")
     if not re.fullmatch(r"[0-9a-f]{40}", require("GITHUB_SHA")):
@@ -69,28 +77,47 @@ def check_inputs(env):
         require(key)
 
 
-def check_main(env, fetch):
+def branch_ref(env):
+    ref = env.get("GITHUB_REF", "")
+    if not ref.startswith("refs/heads/"):
+        raise ValueError("Rejected ref")
+    # Use Git's ref rules, not an ASCII approximation. No shell or branch option.
+    if subprocess.run(["git", "check-ref-format", ref], capture_output=True).returncode:
+        raise ValueError("Rejected branch ref")
+    return ref
+
+
+def branch_url(env):
+    ref = branch_ref(env)
+    # The singular ref endpoint returns one exact ref, not matching-refs results.
+    return ("https://api.github.com/repos/mickmister/repo-ops/git/ref/" +
+            urllib.parse.quote(ref.removeprefix("refs/"), safe="/"))
+
+
+def check_head(env, fetch):
     check_inputs(env)
-    data = fetch()
-    if data.get("sha") != env["GITHUB_SHA"]:
-        raise ValueError("Stale run: reviewed SHA is no longer current main; start a new run")
+    data = fetch(branch_url(env))
+    if (not isinstance(data, dict) or data.get("ref") != env["GITHUB_REF"] or
+            data.get("object", {}).get("type") != "commit" or
+            data.get("object", {}).get("sha") != env["GITHUB_SHA"]):
+        raise ValueError("Rejected missing or stale branch head")
 
 
 def main():
-    def fetch():
+    def fetch(url):
         request = urllib.request.Request(
-            "https://api.github.com/repos/mickmister/repo-ops/git/ref/heads/main",
+            url,
             headers={"Authorization": "Bearer " + os.environ["GH_READ_TOKEN"],
                      "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
         with urllib.request.urlopen(request, timeout=20) as response:
-            return json.load(response)["object"]
+            return json.load(response)
     try:
-        check_main(os.environ, fetch)
+        check_head(os.environ, fetch)
     except Exception:
         # HTTP errors and SDK errors can include sensitive URLs; keep logs generic.
-        print("Preflight rejected identity, inputs, API response, or stale SHA. No apply.", file=sys.stderr)
+        print("Preflight rejected identity, inputs, API response, or stale SHA. No Pulumi operation.", file=sys.stderr)
         return 1
-    print("Preflight passed for the approved current main commit.")
+    print("Preflight passed for the approved current branch commit.")
     return 0
 
 
