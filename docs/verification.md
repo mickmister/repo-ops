@@ -67,7 +67,79 @@ not default-preserving discovery. See
 https://www.pulumi.com/docs/iac/concepts/options/protect/ and
 https://www.pulumi.com/docs/iac/concepts/options/import/ .
 
-## Branch preview and main apply checks
+## Manual empty stack initialization
+
+The owner reported that environment rules changed and a stack existed.
+The approved preview still failed at `selectStack` because the configured stack was not found.
+This change does not prove which URL, prefix, or name contains that stack.
+Inspect a suspected existing stack privately before creating anything.
+No live initialization or successful preview is claimed.
+
+`.github/workflows/initialize-stack.yml` accepts only manual dispatch, with no inputs.
+It uses exact `repo-ops-admin` approval and the shared `repo-ops-admin-apply` concurrency group.
+It rejects tags and wrong repository, owner, or event values.
+After approval, shared preflight code checks branch identity, storage inputs, and the exact current branch SHA.
+Normal branch preview/main apply retains its command routing and required owner PAT.
+Bootstrap needs only the read-only workflow token for its branch-head request, not either PAT.
+The CLI receives an allowlist of storage credentials and isolated local configuration, with no GitHub token.
+
+The official action remains pinned to `8582a9e8cc630786854029b4e09281acd6794b58`.
+Public pinned `src/config.ts` defines `installationConfig` with `command: rt.Undefined` and a version string.
+`makeInstallationConfig` converts an omitted command to `undefined`. This configuration does not require a stack.
+Pinned `src/main.ts` installs the CLI and returns when that configuration succeeds.
+The initialization workflow supplies only `pulumi-version: 3.153.1` to the action.
+It omits command, stack-name, backend URL, and credentials from the installation step.
+
+Offline tests retain the exact public sources in `tests/fixtures/` and bind their bytes to SHA256:
+
+- `action-config.ts`: `dcfe9fa5492a58711f5edf4fb86e11b68a36e822f00eda5a3057409af493e614`.
+- `action-main.ts`: `b4b658f649941aa78219b2dcc1bebbd3d86d67d084605a1aa73343eab0ed86b5`.
+
+These fixtures support tests only. They add no runtime download or runtime pin.
+Source URLs use the action SHA under `https://raw.githubusercontent.com/pulumi/actions/`.
+Public CLI source `v3.153.1/pkg/cmd/pulumi/stack/stack_init.go` confirms the `--stack` flag for `stack init`.
+The script checks exact `v3.153.1`, logs in to the canonical backend, and calls:
+
+```text
+pulumi stack init --stack PULUMI_STACK --secrets-provider passphrase --non-interactive
+```
+
+`PULUMI_STACK` above denotes the configured secret value, not a literal name.
+The script captures subprocess output and emits generic stage diagnostics only.
+A failed init, including an existing stack, stops without further operations.
+There is no select-failure fallback and no change to normal `upsert: false`.
+Successful init writes initial metadata/empty state and can create private local stack configuration.
+It does not run the program or manage GitHub resources.
+There are no exports, saved plans, outputs, artifacts, state commits, or upload steps.
+
+The owner must merge the workflow into default `main` before GitHub enables manual dispatch.
+After the merge, cancel any preview/apply run that is only waiting for environment approval and has not started Pulumi, including the main Apply run from that merge.
+A waiting run can hold the shared workflow-level concurrency slot and block initialization; withholding approval alone is not enough.
+Make sure no active operation is running before dispatching `Initialize stack`. Do not cancel an actively running Pulumi update or force unlock.
+Canceling only approval-waiting runs frees the shared slot while preserving global serialization; no concurrency configuration changes are needed.
+Run `Initialize stack` with existing environment secrets and approve its environment deployment.
+Avoid competing pushes during bootstrap: additional pushes can supersede a fresh pending run.
+After successful initialization, rerun or start branch preview and approve that new run separately.
+If main Apply was canceled, start or rerun it separately after reviewing preview, then approve it.
+No enable flag or new GitHub App is used. Reviewer `mickmister` and no administrator bypass remain required.
+
+Local checks for this initialization change:
+
+- `python3 scripts/validate.py`: passed, including the new bootstrap workflow validator.
+- `python3 -m unittest discover -s tests -v`: all 25 tests passed.
+- `.cache/actionlint -shellcheck= .github/workflows/*.yml`: no diagnostics.
+- `python3 -m compileall -q scripts tests`: passed.
+- `bash -n scripts/*.sh`: passed.
+- `git diff --check`: passed.
+
+Cached schema/actionlint tools came from sibling `repo-ops-preview` and matched their pinned hashes.
+Tests mock CLI processes for exact argv, absent/invalid storage inputs, version mismatch, login failure, and init failure.
+They also cover existing-stack diagnostics, timeout/exception suppression, no later mutation, and no PAT requirement.
+Workflow mutation tests reject changed triggers, approvals, concurrency, checkout, pins, secrets, and failure bypasses.
+All existing schema, R2, routing, and secretless PR tests remain.
+No native engine smoke was repeated. No authenticated API, provider, or storage operation ran.
+
+## Branch preview and main apply checks (prior change)
 
 Every branch push matches `branches: ['**']`, including nested names. Tags do not
 match. The job rejects deleted pushes before environment approval. Dispatch has
@@ -122,8 +194,9 @@ These checks do not run GitHub Actions or prove environment configuration.
 No credentials, authenticated APIs, providers, or storage operations are used.
 The native engine smoke does not need repetition for this workflow change.
 Earlier smoke results remain historical evidence, not new results.
-Live authenticated preview requires an existing R2 stack initialized separately
-by the owner. No live preview or bootstrap is claimed.
+Live authenticated preview requires an existing R2 stack.
+The owner can use the separate approved initialization workflow described above if the intended stack is absent.
+No successful live preview or bootstrap is claimed.
 
 Review the exact branch workflow and program before approval. Non-main preview
 receives the same admin PAT as main apply. Public logs can show nonsecret private

@@ -135,6 +135,45 @@ def workflow(doc):
     need(action["env"] == dict(common_env, GITHUB_OWNER="mickmister", PULUMI_SKIP_UPDATE_CHECK="true"), "Exact action secret wiring required")
 
 
+def bootstrap_workflow(doc):
+    # Exact shape rejects extra triggers, credentials, outputs and failure bypasses.
+    storage = {
+        "EVENT_DELETED": "${{ toJSON(github.event.deleted) }}",
+        "GH_READ_TOKEN": "${{ github.token }}",
+        "PULUMI_BACKEND_URL": "${{ secrets.PULUMI_BACKEND_URL }}",
+        "PULUMI_STACK": "${{ secrets.PULUMI_STACK }}",
+        "R2_ACCOUNT_ID": "${{ secrets.R2_ACCOUNT_ID }}",
+        "AWS_REGION": "auto",
+        "AWS_ACCESS_KEY_ID": "${{ secrets.STATE_ACCESS_KEY_ID }}",
+        "AWS_SECRET_ACCESS_KEY": "${{ secrets.STATE_SECRET_ACCESS_KEY }}",
+        "PULUMI_CONFIG_PASSPHRASE": "${{ secrets.PULUMI_CONFIG_PASSPHRASE }}",
+    }
+    expected = {
+        "name": "Initialize stack", "on": {"workflow_dispatch": ""},
+        "permissions": {"contents": "read"},
+        "concurrency": {"group": "repo-ops-admin-apply", "cancel-in-progress": "false"},
+        "jobs": {"initialize": {
+            "name": "Initialize empty stack only",
+            "if": ("github.repository == 'mickmister/repo-ops' && "
+                   "github.repository_owner == 'mickmister' && "
+                   "startsWith(github.ref, 'refs/heads/') && "
+                   "github.event_name == 'workflow_dispatch'"),
+            "environment": "repo-ops-admin", "runs-on": "ubuntu-24.04",
+            "timeout-minutes": "10",
+            "steps": [
+                {"uses": CHECKOUT, "with": {"ref": "${{ github.sha }}", "persist-credentials": "false"}},
+                {"name": "Install pinned CLI only", "uses": PULUMI,
+                 "with": {"pulumi-version": "3.153.1"}},
+                {"name": "Validate current branch and initialize empty stack only",
+                 "env": storage, "run": "python3 scripts/bootstrap.py"},
+            ],
+        }},
+    }
+    actual = copy.deepcopy(doc)
+    actual["jobs"]["initialize"]["if"] = " ".join(actual["jobs"]["initialize"]["if"].split())
+    need(actual == expected, "Unsafe stack initialization workflow")
+
+
 def main():
     raw = (ROOT / ".cache/github-schema.json").read_bytes()
     need(hashlib.sha256(raw).hexdigest() == SCHEMA_SHA256, "Run scripts/fetch-validation.sh for pinned provider schema")
@@ -142,6 +181,7 @@ def main():
     project(load(ROOT / "Pulumi.yaml"), schema)
     project(load(ROOT / "examples/disposable/Pulumi.yaml"), schema)
     workflow(load(ROOT / ".github/workflows/apply.yml"))
+    bootstrap_workflow(load(ROOT / ".github/workflows/initialize-stack.yml"))
     print("Bounded native-YAML/provider-schema and workflow checks passed.")
 
 

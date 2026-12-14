@@ -22,7 +22,8 @@ Keep `mickmister` as the required reviewer. Keep administrator bypass disabled.
 This also removes environment-level tag filtering. This workflow excludes tags
 through its branch-only push trigger and job/preflight ref guards, not environment policy.
 Future workflows that use this environment need equivalent tag guards.
-The parent reported main-only deployment rules. No remote configuration changed here.
+The owner reported that environment rules changed. No remote configuration changed here.
+Keep these reviewer and no-bypass requirements.
 See [RUNBOOK.md](RUNBOOK.md) for owner setup.
 Before approval, review that branch's workflow, scripts, and Pulumi program.
 Preview receives the same admin PAT as apply. It does not sandbox arbitrary branch
@@ -51,6 +52,8 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 - `Pulumi.yaml`: inert production foundation.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
 - `.github/workflows/apply.yml`: owner-approved branch preview or main apply, serialized across one stack.
+- `.github/workflows/initialize-stack.yml`: manual, owner-approved empty stack initialization only.
+- `scripts/bootstrap.py`: shared input/current-head guards, exact CLI version, login, and fixed stack initialization.
 - `scripts/preflight.py`: post-approval identity, input, branch/command, and current-branch checks.
 - `scripts/validate.py`, `tests/`: bounded schema/security checks and negative cases.
 - [RUNBOOK.md](RUNBOOK.md): exact bootstrap, adoption, recovery, and storage decisions.
@@ -79,8 +82,24 @@ inside a network namespace with fake credentials. It never runs `up` or contacts
 GitHub/S3. It deliberately supports only the initial provider-only fixture and is
 not part of adoption validation. See `docs/verification.md` for evidence and limits.
 
-Bootstrap outside this project before approving a run. Nothing here provisions its
-own R2 bucket, token, GitHub environment, or initial repository protection.
+Provision storage and environment controls outside this project before approving a run.
+Nothing here provisions its own R2 bucket, token, GitHub environment, or initial repository protection.
+The separate `Initialize stack` workflow can initialize the configured empty stack.
+It cannot run the Pulumi program or manage GitHub resources. It receives no owner or agent PAT.
+It shares `repo-ops-admin` approval and the non-canceling concurrency group with preview/apply.
+It has no push, PR, schedule, backend, stack, or mode input.
+
+Merge this workflow into default `main` first. GitHub enables manual dispatch only after the default branch contains it.
+After the merge, cancel any preview/apply run that is only waiting for environment approval and has not started Pulumi, including the main Apply run from the merge.
+A run waiting for approval can hold the shared workflow-level concurrency slot and block initialization; withholding approval alone is not enough.
+Make sure no active operation is running before dispatching initialization. Do not cancel an actively running Pulumi update or force unlock.
+Run `Initialize stack` on a reviewed current branch and approve `repo-ops-admin`.
+Use the existing environment secrets. No enable flag is needed.
+Avoid competing pushes during bootstrap: additional pushes can supersede a fresh pending run.
+After initialization completes, rerun or start the branch preview and approve that new run separately.
+If main Apply was canceled, start or rerun it separately after reviewing preview, then approve it.
+If a stack already exists or its URL, prefix, or name is uncertain, inspect it privately first.
+Do not create an unrelated stack to bypass a selection failure.
 **Cloudflare R2 is the selected state backend**, using its S3 API with region `auto`,
 a separately checked `R2_ACCOUNT_ID`, and one canonical `PULUMI_BACKEND_URL`:
 
@@ -105,8 +124,10 @@ Private repositories remain in scope
 when their declared names/settings and public log exposure are knowingly approved;
 a separate private inventory is an option for confidential metadata.
 Read the runbook in full before supplying any credential.
-Live authenticated preview still needs a separately initialized R2 stack and owner
-approval. No live preview ran here. Preview can read GitHub resources but must not
+The approved preview failed at `selectStack` because it could not find the configured stack.
+The owner reported that a stack existed. This does not establish its URL, prefix, or name.
+No live bootstrap or successful preview is claimed by this change.
+Preview still needs an initialized R2 stack and fresh owner approval. Preview can read GitHub resources but must not
 write them. Backend metadata and lock activity are not GitHub resource changes.
 All Pulumi runs share one non-canceling concurrency group. GitHub can replace
 pending runs, so not every pushed commit necessarily executes. Preflight rejects

@@ -2,7 +2,10 @@
 
 ## 1. Bootstrap before approval (owner only)
 
-Withhold environment approval until bootstrap is complete. There is no enable switch.
+Withhold preview/apply approval until bootstrap is complete, and after the merge cancel any preview/apply run that is only waiting for approval and has not started Pulumi.
+Waiting runs can hold the shared workflow-level concurrency slot; withholding approval alone can block initialization.
+Make sure no active operation is running before dispatching initialization. Do not cancel an actively running Pulumi update or force unlock.
+There is no enable switch. The separate `Initialize stack` workflow needs its own environment approval.
 The parent/operator creates the public `mickmister/repo-ops` repository and remote.
 This project does not create them.
 
@@ -19,7 +22,8 @@ This project does not create them.
    able to approve their own manual dispatch). Disable administrator bypass of
    environment protection where supported. The parent inspected required reviewer
    `mickmister`, `prevent_self_review: false`, and `can_admins_bypass: false`.
-   The parent reported that selected deployment rules allow only branch `main` (rule `70419776`).
+   The owner reported that environment rules changed after an earlier main-only restriction.
+   Make sure that the current rules meet the requirements below.
    Set `Deployment branches and tags` to `No restriction`.
    Keep required reviewer `mickmister`, self-review prevention off, and administrator bypass off.
    The bot has Write access, not administrator access. The owner must make this UI change.
@@ -40,9 +44,11 @@ This project does not create them.
    before approval. Non-main previews receive the same admin PAT and backend keys
    as main applies. Preview is not a sandbox for arbitrary branch code.
    A malicious branch can use those credentials after approval.
-4. Provision dedicated private R2 state storage externally as below, then initialize
-   an existing stack. Create a dedicated expiring PAT. Configure environment
-   inputs below. Confirm an unapproved deployment cannot reach secrets.
+4. Provision dedicated private R2 state storage externally as below.
+   Configure the environment inputs below.
+   Use the separate initialization procedure below only if the intended stack is absent.
+   Create a dedicated expiring PAT for later preview/apply, not initialization.
+   Make sure that an unapproved deployment cannot reach secrets.
 5. After bootstrap and credential tests pass, push a non-main branch for authenticated preview.
    Approve that exact run in `repo-ops-admin` after reviewing its source.
    Make sure that the initial provider-only preview has no GitHub resource changes.
@@ -128,7 +134,7 @@ Configure these names exactly:
 | Location | Name | Value |
 | --- | --- | --- |
 | Environment secret | `PULUMI_BACKEND_URL` | exact R2 URL above with actual bucket/prefix/account |
-| Environment secret | `PULUMI_STACK` | existing unqualified DIY stack, e.g. `prod` |
+| Environment secret | `PULUMI_STACK` | intended unqualified DIY stack, e.g. `prod`; must exist for preview/apply |
 | Environment secret | `R2_ACCOUNT_ID` | actual 32-character lowercase hex account ID; global endpoint only |
 | Workflow constant / local runtime | `AWS_REGION` | `auto`; not a GitHub variable, hardcoded in both workflow steps |
 | Environment secret | `STATE_ACCESS_KEY_ID` | dedicated bucket-scoped R2 S3 Access Key ID |
@@ -155,7 +161,7 @@ custom endpoint overrides). Set `AWS_REGION=auto`. With `R2_ACCOUNT_ID`,
 `AWS_SECRET_ACCESS_KEY`, and `PULUMI_CONFIG_PASSPHRASE` already exported:
 
 ```sh
-# Only this explicit owner bootstrap creates the stack; CI must never do so.
+# Optional trusted-workstation alternative to the manual Initialize stack workflow.
 pulumi login "$PULUMI_BACKEND_URL"
 pulumi stack init prod --secrets-provider passphrase
 pulumi stack select prod
@@ -164,11 +170,46 @@ pulumi stack select prod
 pulumi preview --stack prod --refresh
 ```
 
-`stack init` is a backend write: it is a pending operator action, not a test that
-has been performed. If the wrong backend/passphrase/stack is supplied, stop. CI's
-`upsert: false` uses select-only and must fail if the stack is absent; it never
-creates a stack or defaults to Cloud. Preflight rejects missing/blank credentials,
-passphrase, backend, region or stack before the action starts.
+`stack init` writes initial backend metadata and empty state, and can create local stack configuration.
+It does not run the Pulumi program or manage GitHub resources.
+If the backend, passphrase, or stack is wrong, stop.
+Normal preview/apply keeps `upsert: false`. It selects only and fails if the stack is absent.
+It never creates a stack or defaults to Pulumi Cloud.
+Preflight rejects missing or malformed inputs before a backend operation.
+
+### Initialize the configured stack through CI
+
+The approved preview failed at `selectStack`: no configured stack was found.
+The owner reported that a stack existed and environment rules changed.
+These reports do not establish which URL, prefix, or name contains that stack.
+If an existing stack is suspected, inspect those values privately before initialization.
+Do not create an unrelated stack to hide a selection failure.
+
+1. Merge `.github/workflows/initialize-stack.yml` and its scripts into default `main`.
+   GitHub enables `workflow_dispatch` only after the default branch contains the workflow.
+2. After the merge, cancel any preview/apply run that is only waiting for environment approval and has not started Pulumi, including the main Apply run from that merge.
+   A waiting run can hold the shared workflow-level concurrency slot and block initialization. Withholding approval alone is not enough.
+3. Make sure no active operation is running. Do not cancel an actively running Pulumi update or force unlock; wait for it to finish before proceeding.
+   Make sure that the existing storage, stack, and passphrase secrets identify the intended stack.
+4. In Actions, select `Initialize stack` and run it on a reviewed current branch.
+   Avoid competing pushes during bootstrap: additional pushes can supersede a fresh pending run.
+5. Approve that run in `repo-ops-admin` as `mickmister`, with administrator bypass disabled.
+6. If initialization fails, inspect the backend and stack privately before retrying.
+7. After successful initialization, rerun or start the branch preview and approve the new run separately.
+8. After reviewing preview, start or rerun main Apply separately if it was canceled, then approve that current run.
+
+This workflow accepts no inputs and rejects tags and events other than manual dispatch.
+It uses the same non-canceling `repo-ops-admin-apply` concurrency group as normal operations.
+It checks repository identity, branch syntax, and the current branch SHA after approval.
+It installs CLI `3.153.1` through the pinned official action in install-only mode.
+The script checks that exact version, logs in to the canonical backend, and runs fixed `stack init`.
+It uses `--secrets-provider passphrase --non-interactive` and only the configured stack name.
+If the stack exists, initialization fails. No selection fallback, reinitialization, or later mutation follows.
+The script captures CLI output and reports only generic stage diagnostics.
+It receives no `REPO_OPS_PAT` or `AGENT_GITHUB_PAT`.
+No program, preview, refresh, import, update, export, plan, artifact, or state commit runs.
+Do not commit the local stack configuration. There is no enable flag.
+No successful live initialization is claimed here.
 
 Remaining live storage gate (owner only, before approving CI): with actual
 bucket-scoped keys on the trusted workstation, verify login and select/init of a
@@ -179,7 +220,8 @@ that a second writer is blocked by the lock and normal completion releases it;
 never test contention against production or force-unlock an active writer.
 Rehearse off-bucket export/import/restore per section 5, retaining evidence
 privately. No local validation here proves those remote behaviors. Bootstrap,
-key setup and all such writes are pending operator actions, not automatic CI steps.
+key setup and these live storage tests remain owner actions, not automatic CI tests.
+The separate manual initialization workflow performs only the explicitly approved empty stack initialization.
 
 ## 3. PAT and creation proof
 
@@ -318,8 +360,8 @@ Do not confuse backend activity with actual GitHub resource changes.
 Main uses Automation API `up --yes --skip-preview --refresh`. There is no redundant
 main preview approval, saved plan, stack creation, export, or artifact step.
 
-All previews and applies share one non-canceling concurrency group and one stack.
-The timeout is 30 minutes. Pulumi backend locking adds another writer guard.
+Initialization, previews, and applies share one non-canceling concurrency group and one stack.
+Preview/apply time out after 30 minutes. Initialization times out after 10 minutes. Pulumi backend locking adds another writer guard.
 Never cancel an active update to make a newer run go first.
 A branch can advance just after preflight. This is a point-in-time freshness guard,
 not a branch lock. GitHub can replace pending runs, so not every commit executes.

@@ -9,20 +9,22 @@ import urllib.parse
 import urllib.request
 
 
-def check_inputs(env):
-    def require(key):
-        value = env.get(key, "")
-        if not value.strip() or value != value.strip():
-            raise ValueError(f"Missing or malformed {key}")
-        return value
+def require(env, key):
+    value = env.get(key, "")
+    if not value.strip() or value != value.strip():
+        raise ValueError(f"Missing or malformed {key}")
+    return value
 
+
+def check_identity(env, dispatch_only=False):
     for key, expected in {
         "GITHUB_REPOSITORY": "mickmister/repo-ops",
         "GITHUB_REPOSITORY_OWNER": "mickmister",
     }.items():
         if env.get(key) != expected:
             raise ValueError(f"Rejected {key}")
-    if env.get("GITHUB_EVENT_NAME") not in ("push", "workflow_dispatch"):
+    events = ("workflow_dispatch",) if dispatch_only else ("push", "workflow_dispatch")
+    if env.get("GITHUB_EVENT_NAME") not in events:
         raise ValueError("Rejected event")
     branch_ref(env)
     if env.get("GITHUB_EVENT_NAME") == "push":
@@ -30,17 +32,18 @@ def check_inputs(env):
             raise ValueError("Rejected deleted or malformed push")
     elif env.get("EVENT_DELETED") != "null":
         raise ValueError("Rejected dispatch payload")
-    expected = "up" if env["GITHUB_REF"] == "refs/heads/main" else "preview"
-    if env.get("PULUMI_COMMAND") != expected:
-        raise ValueError("Rejected branch/command combination")
     if env.get("GITHUB_API_URL") != "https://api.github.com":
         raise ValueError("Rejected API endpoint")
-    if not re.fullmatch(r"[0-9a-f]{40}", require("GITHUB_SHA")):
+    if not re.fullmatch(r"[0-9a-f]{40}", require(env, "GITHUB_SHA")):
         raise ValueError("Invalid commit SHA")
-    account = require("R2_ACCOUNT_ID")
+    require(env, "GH_READ_TOKEN")
+
+
+def check_storage(env):
+    account = require(env, "R2_ACCOUNT_ID")
     if not re.fullmatch(r"[0-9a-f]{32}", account):
         raise ValueError("Invalid R2 account ID")
-    raw = require("PULUMI_BACKEND_URL")
+    raw = require(env, "PULUMI_BACKEND_URL")
     # Reject normalization by urlsplit (controls/whitespace), escaped paths,
     # ports, userinfo and ambiguous bucket/prefix spellings before parsing.
     if not re.fullmatch(
@@ -68,13 +71,21 @@ def check_inputs(env):
             expected[key], urllib.parse.quote(expected[key], safe="")
         ):
             raise ValueError("Noncanonical backend query encoding")
-    if require("AWS_REGION") != "auto":
+    if require(env, "AWS_REGION") != "auto":
         raise ValueError("R2 requires region auto")
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", require("PULUMI_STACK")):
-        raise ValueError("Use an existing, unqualified DIY stack name")
-    for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
-                "PULUMI_CONFIG_PASSPHRASE", "GITHUB_TOKEN", "GH_READ_TOKEN"):
-        require(key)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", require(env, "PULUMI_STACK")):
+        raise ValueError("Use an unqualified DIY stack name")
+    for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "PULUMI_CONFIG_PASSPHRASE"):
+        require(env, key)
+
+
+def check_inputs(env):
+    check_identity(env)
+    expected = "up" if env["GITHUB_REF"] == "refs/heads/main" else "preview"
+    if env.get("PULUMI_COMMAND") != expected:
+        raise ValueError("Rejected branch/command combination")
+    check_storage(env)
+    require(env, "GITHUB_TOKEN")
 
 
 def branch_ref(env):
@@ -94,8 +105,8 @@ def branch_url(env):
             urllib.parse.quote(ref.removeprefix("refs/"), safe="/"))
 
 
-def check_head(env, fetch):
-    check_inputs(env)
+def check_head(env, fetch, validate_inputs=check_inputs):
+    validate_inputs(env)
     data = fetch(branch_url(env))
     if (not isinstance(data, dict) or data.get("ref") != env["GITHUB_REF"] or
             data.get("object", {}).get("type") != "commit" or
@@ -103,16 +114,18 @@ def check_head(env, fetch):
         raise ValueError("Rejected missing or stale branch head")
 
 
+def fetch_head(env, url):
+    request = urllib.request.Request(
+        url,
+        headers={"Authorization": "Bearer " + env["GH_READ_TOKEN"],
+                 "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
 def main():
-    def fetch(url):
-        request = urllib.request.Request(
-            url,
-            headers={"Authorization": "Bearer " + os.environ["GH_READ_TOKEN"],
-                     "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return json.load(response)
     try:
-        check_head(os.environ, fetch)
+        check_head(os.environ, lambda url: fetch_head(os.environ, url))
     except Exception:
         # HTTP errors and SDK errors can include sensitive URLs; keep logs generic.
         print("Preflight rejected identity, inputs, API response, or stale SHA. No Pulumi operation.", file=sys.stderr)
