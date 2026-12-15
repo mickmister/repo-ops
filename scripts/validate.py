@@ -103,13 +103,8 @@ def workflow(doc):
     need(job["environment"] == "repo-ops-admin", "Missing environment")
     guard = " ".join(job["if"].split())
     need(guard == "github.repository == 'mickmister/repo-ops' && github.repository_owner == 'mickmister' && startsWith(github.ref, 'refs/heads/') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.deleted == false))", "Job guard changed")
-    apply_guard = ("(github.ref == 'refs/heads/main' || "
-                   "(github.ref == 'refs/heads/repo-ops-r2-agent' && "
-                   "github.event_name == 'push' && "
-                   "github.event.before == '528208a935edc8075640dd76ec94572fc8e289a2' && "
-                   "github.event.forced == false))")
-    routing = "${{ " + apply_guard + " && 'up' || 'preview' }}"
-    need(job["name"] == "${{ " + apply_guard + " && 'Apply reviewed grants' || 'Preview branch' }}", "Clear operation display")
+    routing = "${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}"
+    need(job["name"] == "${{ github.ref == 'refs/heads/main' && 'Apply main' || 'Preview branch' }}", "Clear operation display")
     need(job["timeout-minutes"] == "30", "Bounded timeout")
     steps = job["steps"]
     need(set(doc) == {"name", "on", "permissions", "concurrency", "jobs"}, "Unexpected workflow field")
@@ -122,7 +117,6 @@ def workflow(doc):
     need(set(preflight) == {"name", "env", "run"}, "Unexpected preflight field")
     need(set(action) == {"name", "id", "env", "uses", "with"} and action["id"] == "pulumi", "Unexpected action field")
     need(preflight["run"] == "python3 scripts/preflight.py", "Mandatory post-approval preflight")
-    need(action["name"] == "${{ " + apply_guard + " && 'Apply reviewed grants to existing stack' || 'Preview branch on existing stack' }}", "Clear action operation display")
     common_env = {
         "PULUMI_BACKEND_URL": "${{ secrets.PULUMI_BACKEND_URL }}",
         "R2_ACCOUNT_ID": "${{ secrets.R2_ACCOUNT_ID }}",
@@ -134,7 +128,6 @@ def workflow(doc):
     }
     need(preflight["env"] == dict(common_env,
          PULUMI_COMMAND=routing, EVENT_DELETED="${{ toJSON(github.event.deleted) }}",
-         EVENT_BEFORE="${{ github.event.before }}", EVENT_FORCED="${{ toJSON(github.event.forced) }}",
          GH_READ_TOKEN="${{ github.token }}", PULUMI_STACK="${{ secrets.PULUMI_STACK }}"),
          "Exact preflight secret wiring required")
     need(action["uses"] == PULUMI, "Official action pin")
@@ -146,7 +139,7 @@ def workflow(doc):
         EVENT_DELETED="${{ toJSON(github.event.deleted) }}",
         REDACT_REPO_OPS_PAT="${{ secrets.REPO_OPS_PAT }}", PULUMI_STACK="${{ secrets.PULUMI_STACK }}")
     need(set(report) == {"name", "if", "env", "run"}, "Unexpected reporting field")
-    need(" ".join(report["if"].split()) == "!cancelled() && !" + apply_guard + " && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure')", "Only attempted branch previews can report")
+    need(" ".join(report["if"].split()) == "!cancelled() && github.ref != 'refs/heads/main' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure')", "Only attempted branch previews can report")
     report_run = ("python3 scripts/preview_comment.py <<'REPO_OPS_PREVIEW_JSON'\n"
                   "${{ toJSON(steps.pulumi.outputs.output || '') }}\nREPO_OPS_PREVIEW_JSON\n")
     need(report["env"] == report_env and report["run"] == report_run, "Exact isolated JSON-stdin reporting wiring required")

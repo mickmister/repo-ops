@@ -24,66 +24,20 @@ at `5f1ff66`, including the actual
 [PR comment](https://github.com/mickmister/repo-ops/pull/3#issuecomment-7721580772).
 Its **+2 denotes stack and provider state records, not two repositories**; no
 `up` ran. This is hosted reporter success for the prior provider-only root, not
-live proof of these new grants. Parent subsequently verified approved preview
-**SUCCESS** in [run 49451392744](https://github.com/mickmister/repo-ops/actions/runs/49451392744)
-at `528208a935edc8075640dd76ec94572fc8e289a2` and the actual updated
-[bot comment 7721580772](https://github.com/mickmister/repo-ops/pull/3#issuecomment-7721580772):
-exactly **+5 to create: stack + provider + three grants**, with no repository,
-settings, or default-branch changes. No up has run. Parent also verified PR #3
-OPEN at that head and remote main still `e3a7e89`. These are parent-provided
-read-only observations, not new remote checks by this implementation.
-Parent handles publication and environment approval.
+live proof of these new grants. The three grants have not yet been previewed or
+applied. If no apply occurred since the successful +2 preview, expect a fresh
+preview of **+5: stack + provider + three grants**. That is expected behavior, not
+new hosted counts. Parent handles publication and environment approval.
 
-Preview sends no invitations. The selected next-push apply below (or reviewed
-main apply) requires separate fresh owner approval and sends invitations;
-invitee acceptance remains separate/not wired.
+Preview sends no invitations. Reviewed main apply requires separate owner
+approval and sends invitations; invitee acceptance remains separate/not wired.
 `AGENT_GITHUB_PAT` stays untouched. Full repository adoption and policies are
 separately planned. Current validation uses static schema/policy checks and the
-existing tests, followed by fresh approval of the selected next-push apply. The optional
+existing tests, followed by a fresh approved current-commit preview. The optional
 historical provider-only fixture smoke intentionally refuses this root; it was
 not loosened or executed against the grants.
 
-### Exact next-push apply routing
-
-Only exact main, or this conjunction, routes to up:
-- ref `refs/heads/repo-ops-r2-agent`;
-- event name `push`;
-- event `before` exactly `528208a935edc8075640dd76ec94572fc8e289a2`;
-- event `forced == false`.
-
-The workflow repeats that predicate in job display, preflight command, action
-display/command, and the negated preview reporter guard. Preflight uses fixed
-branch/parent constants and event-derived `EVENT_BEFORE`/`EVENT_FORCED`; no
-configurable mode, switch, variable, or secret is added. The validator enforces
-exact conditions and wiring. Ordinary branches and non-main dispatch remain
-preview; main dispatch remains up. A following push has a different `before`
-and returns automatically to preview without a source revert. Rerunning the
-original selected event can still apply while its triggering SHA remains the
-exact current head. This is not a once-consumed token or a branch lock. The old
-preview must not be rerun as apply.
-
-Fresh owner approval is still mandatory. Immutable checkout, exact-head check,
-noncanceling global concurrency, pins, existing-stack-only selection, step-scoped
-credentials, secretless Validate, and root grants are unchanged. Apply cannot
-post a preview comment. Reporter JSON-stdin transport and sanitization are unchanged.
-No hosted apply success or invitation is claimed.
-
 ### Current local checks
-
-For the next-push routing change:
-- `bash scripts/fetch-validation.sh`: public pinned schema/actionlint downloads,
-  both checksum checks passed.
-- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate.py`: passed.
-- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: **54 tests
-  passed**, including routing matrix, mutation cases, selected event rerun/current
-  head, subsequent push preview, and malformed/missing exception input rejection.
-- `.cache/actionlint -shellcheck= .github/workflows/*.yml`: passed, no diagnostics.
-- `bash -n scripts/*.sh` and `git diff --check`: passed.
-
-Only public pinned downloads and local/static/mocked checks ran. No credentials,
-authenticated API, live Pulumi/storage, commit, push, invitation, or hosted run.
-
-### Prior grant-declaration local checks (historical)
 
 - `bash scripts/fetch-validation.sh`: fresh public pinned schema and actionlint
   downloads, both checksum checks passed.
@@ -107,14 +61,13 @@ The preview proposed exactly two creations: `pulumi:pulumi:Stack` and `pulumi:pr
 It proposed no GitHub repository resources. No apply ran.
 This establishes provider-only preview, not repository adoption, write permission, lock contention, or recovery.
 
-The comment implementation keeps ordinary push-triggered preview and main-push
-apply; the exact next-push exception above also skips reporting.
+The comment implementation keeps push-triggered preview and main-push apply.
 The approved job adds `pull-requests: write` to the built-in workflow token for comment requests.
 It passes that token under a different name from the provider's owner PAT.
 The reporter explicitly sanitizes stdout before an API call. See RUNBOOK for supported forms and limits.
 It checks an open same-repository PR by exact source branch and SHA, then rereads the branch and PR before writing.
 The reporter identifies its workflow-bot comment and rejects stale run IDs or attempts.
-No matching PR means no comment. Any apply and skipped preview steps cannot report.
+No matching PR means no comment. Main apply and skipped preview steps cannot report.
 
 The pinned action fixtures show that successful preview stdout becomes the `output` step output.
 The action sets that output after the command resolves, so failure output is not guaranteed.

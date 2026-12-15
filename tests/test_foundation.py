@@ -34,51 +34,6 @@ class GuardTests(unittest.TestCase):
                 with self.subTest(event=event, branch=branch):
                     preflight.check_head(env, lambda url: self.head(env))
 
-    def selected_push(self):
-        return dict(self.env, GITHUB_REF="refs/heads/repo-ops-r2-agent",
-                    EVENT_BEFORE="528208a935edc8075640dd76ec94572fc8e289a2",
-                    EVENT_FORCED="false", PULUMI_COMMAND="up")
-
-    def test_selected_push_and_rerun_require_current_head(self):
-        env = self.selected_push()
-        # Replaying the original event is still eligible while its SHA is current.
-        for _ in range(2):
-            preflight.check_head(env, lambda url: self.head(env))
-        with self.assertRaisesRegex(ValueError, "stale branch head"):
-            preflight.check_head(env, lambda url: {
-                "ref": env["GITHUB_REF"], "object": {"type": "commit", "sha": "b" * 40}})
-
-    def test_exception_mismatches_reject_up_and_return_to_preview(self):
-        cases = [
-            {"GITHUB_REF": "refs/heads/other"},
-            {"GITHUB_REF": "refs/heads/repo-ops-r2-agent/child"},
-            {"GITHUB_EVENT_NAME": "workflow_dispatch", "EVENT_DELETED": "null"},
-            {"GITHUB_EVENT_NAME": "pull_request"},
-        ]
-        for key, values in {
-            "EVENT_BEFORE": (None, "", "null", "bad", "0" * 40, "b" * 40,
-                             "528208A935EDC8075640DD76EC94572FC8E289A2",
-                             " 528208a935edc8075640dd76ec94572fc8e289a2"),
-            "EVENT_FORCED": (None, "", "null", "true", "False", "0", "false "),
-        }.items():
-            cases.extend({key: value} for value in values)
-        for changes in cases:
-            env = dict(self.selected_push(), **changes)
-            env = {k: v for k, v in env.items() if v is not None}
-            with self.subTest(changes=changes):
-                self.assertEqual(preflight.expected_command(env), "preview")
-                with self.assertRaises(ValueError):
-                    preflight.check_inputs(env)
-                if env["GITHUB_EVENT_NAME"] in ("push", "workflow_dispatch"):
-                    preflight.check_inputs(dict(env, PULUMI_COMMAND="preview"))
-        following = dict(self.selected_push(), EVENT_BEFORE="a" * 40,
-                         GITHUB_SHA="b" * 40, PULUMI_COMMAND="preview")
-        preflight.check_head(following, lambda url: self.head(following))
-        # Non-main dispatch is preview even with the matching parent/forced data.
-        dispatch = dict(self.selected_push(), GITHUB_EVENT_NAME="workflow_dispatch",
-                        EVENT_DELETED="null", PULUMI_COMMAND="preview")
-        preflight.check_head(dispatch, lambda url: self.head(dispatch))
-
     def test_exact_branch_encoding(self):
         env = dict(self.env, GITHUB_REF="refs/heads/topic/新#100%", PULUMI_COMMAND="preview")
         urls = []
@@ -292,74 +247,6 @@ class StaticTests(unittest.TestCase):
             doc = copy.deepcopy(original)
             mutation(doc["jobs"]["apply"]["steps"])
             rejected(doc)
-
-    def test_one_push_routing_expression_matrix(self):
-        doc = validate.load(ROOT / ".github/workflows/apply.yml")
-        job = doc["jobs"]["apply"]
-        steps = job["steps"]
-
-        def expression(source, ref, event, before, forced):
-            # Evaluate only this checked-in, bounded expression grammar, not event code.
-            source = source.removeprefix("${{ ").removesuffix(" }}")
-            for key, value in {
-                "github.ref": ref, "github.event_name": event,
-                "github.event.before": before, "github.event.forced": forced,
-                "steps.pulumi.outcome": "success", "cancelled()": False,
-            }.items():
-                source = source.replace(key, repr(value))
-            source = source.replace("&&", " and ").replace("||", " or ")
-            source = source.replace("false", "False").replace("!", " not ")
-            return eval(source.strip(), {"__builtins__": {}}, {})
-
-        base = "528208a935edc8075640dd76ec94572fc8e289a2"
-        for ref in ("refs/heads/main", "refs/heads/repo-ops-r2-agent", "refs/heads/other"):
-            for event in ("push", "workflow_dispatch"):
-                for before in (base, "a" * 40, "", None):
-                    for forced in (False, True, None):
-                        args = ref, event, before, forced
-                        up = ref == "refs/heads/main" or (
-                            ref == "refs/heads/repo-ops-r2-agent" and event == "push" and
-                            before == base and forced is False)
-                        with self.subTest(args=args):
-                            for route in (steps[1]["env"]["PULUMI_COMMAND"], steps[2]["with"]["command"]):
-                                self.assertEqual(expression(route, *args), "up" if up else "preview")
-                            self.assertEqual(expression(job["name"], *args).startswith("Apply"), up)
-                            self.assertEqual(expression(steps[2]["name"], *args).startswith("Apply"), up)
-                            self.assertEqual(expression(steps[3]["if"], *args), not up)
-                            env = dict(GITHUB_REF=ref, GITHUB_EVENT_NAME=event, EVENT_BEFORE=before,
-                                       EVENT_FORCED=json.dumps(forced))
-                            self.assertEqual(preflight.expected_command(env), "up" if up else "preview")
-
-    def test_one_push_wiring_mutations(self):
-        original = validate.load(ROOT / ".github/workflows/apply.yml")
-        paths = [("name",), ("steps", 1, "env", "PULUMI_COMMAND"),
-                 ("steps", 2, "with", "command"), ("steps", 2, "name"),
-                 ("steps", 3, "if")]
-        for path in paths:
-            for old, new in (
-                ("github.event_name == 'push'", "true"),
-                ("github.event.forced == false", "true"),
-                ("github.event.before == '528208a935edc8075640dd76ec94572fc8e289a2'", "true"),
-                ("refs/heads/repo-ops-r2-agent", "refs/heads/other"),
-                ("528208a935edc8075640dd76ec94572fc8e289a2", "b" * 40),
-            ):
-                doc = copy.deepcopy(original)
-                target = doc["jobs"]["apply"]
-                for key in path[:-1]:
-                    target = target[key]
-                target[path[-1]] = target[path[-1]].replace(old, new)
-                with self.subTest(path=path, old=old), self.assertRaises(ValueError):
-                    validate.workflow(doc)
-        for key in ("EVENT_BEFORE", "EVENT_FORCED"):
-            for replacement in (None, "false", "${{ vars." + key + " }}", "${{ secrets." + key + " }}"):
-                doc = copy.deepcopy(original)
-                env = doc["jobs"]["apply"]["steps"][1]["env"]
-                if replacement is None:
-                    del env[key]
-                else:
-                    env[key] = replacement
-                with self.subTest(key=key, replacement=replacement), self.assertRaises(ValueError):
-                    validate.workflow(doc)
 
     def test_schema_rejects_typos_roles_and_unprotected_resources(self):
         original = validate.load(ROOT / "examples/disposable/Pulumi.yaml")

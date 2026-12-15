@@ -19,26 +19,14 @@ The historical successful +2 preview means stack/provider state records, not two
 repositories. Parent verified reporter run
 [49447173213](https://github.com/mickmister/repo-ops/actions/runs/49447173213) at
 `5f1ff66` and its [actual comment](https://github.com/mickmister/repo-ops/pull/3#issuecomment-7721580772);
-no `up` ran in that historical run. Parent subsequently verified successful approved
-[preview 49451392744](https://github.com/mickmister/repo-ops/actions/runs/49451392744)
-at `528208a935edc8075640dd76ec94572fc8e289a2` and the updated bot comment above:
-exactly +5 to create (stack, provider, three grants), no repository/settings/default
-changes. No apply has run. Parent handles publication and environment approval.
-Stop and review any unexpected repository or settings diff.
+no `up` ran. The new grants have not yet been previewed or applied. If no apply has
+occurred since +2, expect a fresh preview of +5 (stack, provider, three grants),
+not a claim of new hosted counts. Stop and review any unexpected repository or
+settings diff. Parent handles publication and environment approval.
 
-Preview sends no invitations. The next non-forced `push` on exact
-`refs/heads/repo-ops-r2-agent` whose event `before` is
-`528208a935edc8075640dd76ec94572fc8e289a2` is explicitly routed to `up --refresh`.
-Review the new commit's workflow/scripts/program against the approved preview,
-then approve that new run separately in `repo-ops-admin`. It will send collaborator
-invitations; this is not evidence that apply has succeeded. No old preview is
-rerun as apply. A following push has a different `before` and returns to preview
-without reverting source. A rerun of the original selected event remains eligible
-to apply while its exact SHA is still current: this is event-bound, not a consumed
-token. Non-main dispatch stays preview; main push/dispatch stays up. No mode input,
-switch, variable, or secret enables the exception. `before` and `forced` come from
-the event, not operator configuration. Apply skips the preview reporter.
-Invitee acceptance remains separate/not wired; leave `AGENT_GITHUB_PAT` untouched.
+Preview sends no invitations. After reviewing the fresh current-commit preview,
+reviewed main apply needs separate owner approval and sends invitations. Invitee
+acceptance remains separate/not wired; leave `AGENT_GITHUB_PAT` untouched.
 Full repository adoption/policies below are separately planned, not prerequisites
 that authorize expanding this grant-only request. Creation/sandbox instructions
 are for that separate scope, not actions required for these three declarations.
@@ -104,16 +92,13 @@ This project does not create them.
    The initial provider-only preview already succeeded. For the current grants,
    verify only the three intended collaborator creations (plus stack/provider if
    still unapplied), with no repository/settings changes. Preview sends no invitations.
-   After review, approve the selected next-push apply described above separately;
-   ordinary future changes use reviewed main apply.
+   After review, merge to `main` and approve its real apply separately.
    Do not approve stale queued deployments. Preflight requires the exact triggering branch's current SHA.
 
 The job guard rejects wrong repositories, tags, unsupported events, and deleted
 pushes before environment jobs. Checkout uses the immutable event SHA without
-persisted credentials. Preflight binds `up` to exact `refs/heads/main` or the
-exact selected push tuple above; all other valid non-main events route to preview.
-Missing/malformed exception inputs cannot authorize branch up.
-Manual dispatch has no command input.
+persisted credentials. Preflight binds `up` to exact `refs/heads/main` and `preview`
+to valid non-main branch refs. Manual dispatch has no command input.
 Both modes require preflight success. Missing credentials fail closed after approval.
 No credentials enter summaries or artifacts.
 
@@ -339,7 +324,7 @@ It updates only an identified `github-actions[bot]` comment.
 It compares run IDs and attempts so that an older rerun cannot overwrite a newer result.
 Immediately before publication, it rereads the branch and PR head. It rejects changed or closed PRs.
 These reads are freshness checks, not a branch lock.
-The reporter skips every apply (main or selected push), canceled runs, and a Pulumi step skipped after failed preflight.
+The reporter skips main apply, canceled runs, and a Pulumi step skipped after failed preflight.
 
 ## 3. PAT and creation proof
 
@@ -462,9 +447,8 @@ outputs or logs; do not enable Pulumi debug output.
 
 ## 5. Daily operation and recovery
 
-An ordinary non-main branch push requests owner approval for preview. The exact
-selected next push described above and main pushes request owner approval for
-real apply. Secretless PR Validate remains separate.
+A non-main branch push requests owner approval for preview. A main push requests
+owner approval for real apply. Secretless PR Validate remains separate.
 Review branch source before releasing credentials to either mode.
 Preflight uses the read-only workflow token to read the exact triggering branch's
 current ref through the singular Git ref endpoint. It encodes Unicode, `#`, and
@@ -476,8 +460,8 @@ Preview runs `preview --refresh`, not a separate state-changing refresh command.
 It must not create, change, or delete GitHub resources. Backend login, metadata,
 locks, or other state bookkeeping can still use R2 credentials and perform writes.
 Do not confuse backend activity with actual GitHub resource changes.
-Main and the selected next push use Automation API `up --yes --skip-preview --refresh`.
-There is no redundant preview approval, saved plan, stack creation, export, or artifact step.
+Main uses Automation API `up --yes --skip-preview --refresh`. There is no redundant
+main preview approval, saved plan, stack creation, export, or artifact step.
 
 Initialization, previews, and applies share one non-canceling concurrency group and one stack.
 Preview/apply time out after 30 minutes. Initialization times out after 10 minutes. Pulumi backend locking adds another writer guard.
@@ -487,9 +471,8 @@ not a branch lock. GitHub can replace pending runs, so not every commit executes
 Keep the freshness guard and re-dispatch the current branch when needed.
 
 The configured R2 stack was initialized and historical provider-only previews
-succeeded. The current three grants have a parent-verified approved +5 preview
-and still require the separately approved selected next-push apply (or a later
-reviewed main apply). Invitation acceptance, full repository
+succeeded. The current three grants still require a fresh owner-approved preview
+and separately approved reviewed main apply. Invitation acceptance, full repository
 adoption, and production resource policies remain separate and pending.
 `AGENT_GITHUB_PAT` belongs in the protected environment for invitation acceptance only.
 It is not an owner admin token and no workflow reads it yet.

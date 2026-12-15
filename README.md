@@ -15,24 +15,12 @@ Sigstore integration, Pulumi Cloud, or Git-backed state.
 No repository creation, rename, settings, default-branch, or policy changes are
 expected from this config; no repository, import, protection-policy, or invitation
 acceptance resources are declared. Unrelated collaborators are preserved.
-A preview sends no invitations. An owner-approved apply sends invitations;
-acceptance by the invitee remains separate and is not wired.
+A preview sends no invitations. A separately owner-approved reviewed main apply
+sends invitations; acceptance by the invitee remains separate and is not wired.
 Every branch push requests approval through the `repo-ops-admin` environment.
-Ordinary non-main branches run `pulumi preview --refresh`. Exact `main` runs
-`pulumi up --refresh`, without a separate preview approval.
-
-**Narrow next-push exception:** a non-forced `push` on exact
-`refs/heads/repo-ops-r2-agent` with event `before` equal to
-`528208a935edc8075640dd76ec94572fc8e289a2` runs `up --refresh` after fresh owner
-approval. This binds the next commit to the parent-verified reviewed preview;
-it does not authorize all pushes on that branch. A following push has a different
-`before` and automatically returns to preview, with no source revert needed.
-Rerunning the original selected event can still apply while its exact triggering
-SHA remains the current branch head; this is an event-bound exception, not a
-consumable once-only token. Do not rerun the old preview as apply.
-Manual dispatch on non-main remains preview (including this branch); main
-dispatch remains up. There is no dispatch mode input. Tags and deleted pushes
-cannot run. Apply never posts a preview comment.
+Non-main branches run `pulumi preview --refresh`. Exact `main` runs `pulumi up`
+with refresh, without a separate preview approval. Manual dispatch follows the
+same branch routing and has no mode input. Tags and deleted pushes cannot run.
 All configurable inputs use protected environment secrets, not GitHub variables.
 There is no enable switch. Missing inputs fail preflight after approval.
 
@@ -89,7 +77,7 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 
 - `Pulumi.yaml`: pinned owner provider and three protected, explicit collaborator grants on existing repositories.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
-- `.github/workflows/apply.yml`: owner-approved branch preview or main/selected next-push apply, serialized across one stack.
+- `.github/workflows/apply.yml`: owner-approved branch preview or main apply, serialized across one stack.
 - `.github/workflows/initialize-stack.yml`: manual, owner-approved empty stack initialization only.
 - `scripts/bootstrap.py`: shared input/current-head guards, exact CLI version, login, and fixed stack initialization.
 - `scripts/preflight.py`: post-approval identity, input, branch/command, and current-branch checks.
@@ -172,20 +160,15 @@ It proposed no GitHub repository changes. The parent also verified successful
 [reporter run 49447173213](https://github.com/mickmister/repo-ops/actions/runs/49447173213)
 at `5f1ff66` and its actual [PR comment](https://github.com/mickmister/repo-ops/pull/3#issuecomment-7721580772).
 That historical **+2 means stack and provider state records, not two repositories**;
-no `up` ran in that historical run. Parent subsequently verified approved
-[grant preview 49451392744](https://github.com/mickmister/repo-ops/actions/runs/49451392744)
-at `528208a935edc8075640dd76ec94572fc8e289a2` and the updated actual bot comment
-linked above: **+5 to create: stack + provider + three collaborator grants**,
-with no repository/settings/default-branch changes. No apply has run. The selected
-next push requires fresh owner approval and is expected to apply these grants;
-this is not a claim of hosted apply success. Review any unexpected diff and stop.
-Future previews also need fresh owner approval.
+no `up` ran. These new grants have not yet been previewed or applied. If no apply
+has occurred since the successful +2 preview, expect a fresh preview to propose
+**+5: stack + provider + three collaborator grants**. This is an expectation, not
+new hosted counts. Future previews need fresh owner approval.
 Preview can read GitHub resources but must not write them. Backend metadata and lock activity are not GitHub resource changes.
 All Pulumi runs share one non-canceling concurrency group. GitHub can replace
 pending runs, so not every pushed commit necessarily executes. Preflight rejects
 a run whose exact triggering branch no longer points to its immutable SHA.
-The three grants await the separately owner-approved selected next-push apply
-(or a later reviewed main apply).
+The three grants await fresh preview and separately approved main apply.
 Full repository adoption and production resource policies remain separately planned.
 Invitation acceptance is still separate; `AGENT_GITHUB_PAT` remains untouched, is
 only for invitation acceptance, and is not wired into any workflow. Use native squash auto-merge after
