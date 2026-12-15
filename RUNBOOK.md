@@ -1,5 +1,9 @@
 # Operator runbook
 
+Temporary operation: every branch push and manual dispatch runs an owner-approved
+`pulumi up --refresh`. Preview reporting is disabled. The preview/main routing
+described below is suspended until the owner requests the next trigger change.
+
 ## Current scope: three explicit grants on existing repositories
 
 The root declares only the pinned `mickmister` provider (`6.6.0`) and three singular

@@ -18,9 +18,9 @@ acceptance resources are declared. Unrelated collaborators are preserved.
 A preview sends no invitations. A separately owner-approved reviewed main apply
 sends invitations; acceptance by the invitee remains separate and is not wired.
 Every branch push requests approval through the `repo-ops-admin` environment.
-Non-main branches run `pulumi preview --refresh`. Exact `main` runs `pulumi up`
-with refresh, without a separate preview approval. Manual dispatch follows the
-same branch routing and has no mode input. Tags and deleted pushes cannot run.
+Temporarily, every branch push runs `pulumi up --refresh` after owner approval.
+Manual dispatch also runs apply. Preview comments are disabled during this period.
+The owner will request a later trigger change. Tags and deleted pushes cannot run.
 All configurable inputs use protected environment secrets, not GitHub variables.
 There is no enable switch. Missing inputs fail preflight after approval.
 
