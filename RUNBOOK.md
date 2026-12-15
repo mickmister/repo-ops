@@ -60,6 +60,26 @@ Repository capability does not automatically opt every PR into auto-merge:
 `gh pr merge --auto --squash` is separate. Existing reviews/checks remain required;
 no policy bypass, protection, CODEOWNERS, or template changes are included.
 
+### Create a new repository
+
+Use the [README creation procedure](README.md#create-a-repository) and the
+[creation example](examples/new-repository.yaml). Add the resource to the same root
+`Pulumi.yaml`, with the same four merge flags and explicit provider and deletion protection.
+The example file is a resource fragment, not a separate Pulumi project or a workflow input.
+
+For a new repository, omit `import` and the legacy `ignoreChanges` list. Branch
+commits preview creation. Only the approved main apply creates the repository.
+Later applies update the same resource through its saved state. Keep its logical ID stable.
+All new repository declarations must retain auto-merge and squash-only merging.
+The tests allow additional repositories and check that every managed grant still
+has a repository declaration. The original four repositories retain their narrow
+ownership boundary. New repositories can declare creation settings such as visibility
+and initialization without extending the original four repositories' ownership.
+
+For optional bot access, declare the collaborator against `${yourRepository.name}`
+and add `mickmister/new-repository-name` to the acceptance allowlist in the same PR.
+The reference makes Pulumi create the repository before it creates the grant.
+
 The historical successful +2 preview means stack/provider state records, not two
 repositories. Parent verified reporter run
 [49447173213](https://github.com/mickmister/repo-ops/actions/runs/49447173213) at

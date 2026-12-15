@@ -89,9 +89,37 @@ Regular agents get only specifically approved grants, never this PAT or backend
 credentials. Personal repository collaborators have write access (`push`), not
 organization-style `triage`, `maintain`, or independent administrator roles.
 
+## Create a repository
+
+The same workflow can create new repositories from declarations in the root
+`Pulumi.yaml`. No workflow inputs or separate creation job are needed.
+
+1. Copy the entry from [examples/new-repository.yaml](examples/new-repository.yaml)
+   under `resources` in the root `Pulumi.yaml`.
+2. Set a unique logical ID, which identifies the resource in Pulumi, and a new GitHub
+   repository name. Set `visibility` to `private` or `public` and add a description if needed.
+3. Submit a PR and approve the branch preview. For one new repository, expect one
+   resource to create and the existing resources to remain unchanged.
+4. Merge the PR and approve the main apply. Pulumi creates the repository under `mickmister`.
+
+The example enables auto-merge and squash merging, disables merge commits and rebase
+merging, and protects the resource against deletion. It initializes the repository
+with a README. GitHub chooses the initial default branch from the owner's configuration.
+
+Omit `options.import` for a new repository. Use the adoption procedure for an existing
+repository. The 29 ignored fields on the original four repositories preserve their
+existing settings. New repositories use explicit creation settings without that ignore list.
+
+Creating a repository does not grant bot access. To add the bot, declare a protected
+`RepositoryCollaborator` with `repository: ${yourRepository.name}`, username
+`mickmister-agent`, and permission `push`. Add its full repository name to
+`ALLOWLIST` in `scripts/accept_invitations.py` in the same PR so the main job can accept
+the invitation. Auto-merge capability does not opt each PR into automatic merging.
+
 ## Layout and checks
 
 - `Pulumi.yaml`: pinned owner provider, four narrow repository merge policies, and three unchanged protected collaborator grants.
+- `examples/new-repository.yaml`: creation entry to copy into the root resources map; the workflow does not deploy the example file itself.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
 - `.github/workflows/apply.yml`: owner-approved main apply plus isolated acceptance; non-main preview plus redacted PR reporting.
 - `scripts/accept_invitations.py`: stdlib-only bounded allowlist acceptance, bot identity and current-head checks.

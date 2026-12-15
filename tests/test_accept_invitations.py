@@ -227,13 +227,39 @@ class AcceptanceTests(unittest.TestCase):
 
 
 class StaticAcceptanceTests(unittest.TestCase):
-    def test_allowlist_matches_root_collaborator_declarations(self):
-        resources = validate.load(ROOT / "Pulumi.yaml")["resources"]
+    def assert_grants_match_allowlist(self, resources, allowlist):
+        references = {"${" + key + ".name}": r["properties"]["name"]
+                      for key, r in resources.items()
+                      if r["type"] == "github:index/repository:Repository"}
         grants = [r["properties"] for r in resources.values()
                   if r["type"] == "github:index/repositoryCollaborator:RepositoryCollaborator"]
-        self.assertEqual(len(grants), len(invites.ALLOWLIST))
-        self.assertEqual({"mickmister/" + r["repository"] for r in grants}, invites.ALLOWLIST)
+        self.assertEqual(len(grants), len(allowlist))
+        self.assertEqual({"mickmister/" + references.get(r["repository"], r["repository"])
+                          for r in grants}, allowlist)
         self.assertTrue(all(r["username"] == invites.BOT and r["permission"] == "push" for r in grants))
+
+    def test_allowlist_matches_root_collaborator_declarations(self):
+        resources = validate.load(ROOT / "Pulumi.yaml")["resources"]
+        self.assert_grants_match_allowlist(resources, invites.ALLOWLIST)
+
+    def test_new_repository_with_referenced_grant_and_literal_allowlist(self):
+        doc = validate.load(ROOT / "Pulumi.yaml")
+        doc["resources"].update(validate.load(ROOT / "examples/new-repository.yaml"))
+        doc["resources"]["newRepositoryExampleAgent"] = {
+            "type": "github:index/repositoryCollaborator:RepositoryCollaborator",
+            "properties": {"repository": "${newRepositoryExample.name}",
+                           "username": invites.BOT, "permission": "push"},
+            "options": {"provider": "${github}", "protect": "true"},
+        }
+        schema = json.loads((ROOT / ".cache/github-schema.json").read_text())
+        validate.project(doc, schema)
+        allowlist = invites.ALLOWLIST | {"mickmister/replace-with-new-repository-name"}
+        self.assert_grants_match_allowlist(doc["resources"], allowlist)
+        with self.assertRaises(AssertionError):
+            self.assert_grants_match_allowlist(doc["resources"], invites.ALLOWLIST)
+        doc["resources"]["newRepositoryExampleAgent"]["properties"]["repository"] = "${missingRepository.name}"
+        with self.assertRaises(AssertionError):
+            self.assert_grants_match_allowlist(doc["resources"], allowlist)
 
     def test_workflow_mutations(self):
         original = validate.load(ROOT / ".github/workflows/apply.yml")

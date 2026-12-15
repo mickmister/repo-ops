@@ -1,4 +1,5 @@
 """Root merge-policy contract, not restrictions on the general YAML validator."""
+import copy
 import json
 from pathlib import Path
 import sys
@@ -28,10 +29,14 @@ class RepositoryAdoptionTests(unittest.TestCase):
                       "allowMergeCommit", "allowRebaseMerge"}
 
     def test_scope_tracks_every_managed_grant_and_self(self):
-        grants = {r["properties"]["repository"] for r in self.resources.values()
-                  if r["type"] == "github:index/repositoryCollaborator:RepositoryCollaborator"}
+        references = {"${" + key + ".name}": r["properties"]["name"]
+                      for key, r in self.repositories.items()}
+        grants = {references.get(r["properties"]["repository"], r["properties"]["repository"])
+                  for r in self.resources.values()
+                   if r["type"] == "github:index/repositoryCollaborator:RepositoryCollaborator"}
         names = [r["properties"]["name"] for r in self.repositories.values()]
-        self.assertEqual(set(names), grants | {"repo-ops"})
+        self.assertTrue(grants | {"repo-ops"} <= set(names),
+                        "Every managed grant must have a corresponding repository")
         self.assertEqual(len(names), len(set(names)), "Duplicate repository adoption")
 
     def test_stable_ids_and_final_merge_policy_without_imports(self):
@@ -42,7 +47,7 @@ class RepositoryAdoptionTests(unittest.TestCase):
             "githubUltimateRepository": ("github-ultimate", "true", "true", "false", "false"),
             "workspaceNuggetsRepository": ("workspace-nuggets", "true", "true", "false", "false"),
         }
-        self.assertEqual(set(self.repositories), set(expected))
+        self.assertTrue(set(expected) <= set(self.repositories), "Existing repository IDs must remain stable")
         for logical_id, values in expected.items():
             with self.subTest(logical_id=logical_id):
                 resource = self.repositories[logical_id]
@@ -53,6 +58,35 @@ class RepositoryAdoptionTests(unittest.TestCase):
                 self.assertEqual(set(options), {"provider", "protect", "ignoreChanges"})
                 self.assertEqual(options["provider"], "${github}")
                 self.assertEqual(options["protect"], "true")
+
+    def test_every_managed_repository_has_the_merge_policy(self):
+        for logical_id, resource in self.repositories.items():
+            with self.subTest(logical_id=logical_id):
+                props = resource["properties"]
+                for key, value in (("allowAutoMerge", "true"), ("allowSquashMerge", "true"),
+                                   ("allowMergeCommit", "false"), ("allowRebaseMerge", "false")):
+                    self.assertEqual(props.get(key), value)
+                self.assertFalse(set(resource["options"].get("ignoreChanges", [])) & self.owned,
+                                 "Managed merge settings must not be ignored")
+
+    def test_new_repository_example_can_be_added_to_the_same_project(self):
+        doc = validate.load(ROOT / "Pulumi.yaml")
+        example = validate.load(ROOT / "examples/new-repository.yaml")
+        doc["resources"].update(example)
+        schema = json.loads((ROOT / ".cache/github-schema.json").read_text())
+        validate.project(doc, schema)
+        resource = example["newRepositoryExample"]
+        self.assertNotIn("import", resource["options"])
+        self.assertNotIn("ignoreChanges", resource["options"])
+        self.assertEqual(resource["properties"]["visibility"], "private")
+        self.assertEqual(resource["options"]["protect"], "true")
+        for key, value in (("allowAutoMerge", "true"), ("allowSquashMerge", "true"),
+                           ("allowMergeCommit", "false"), ("allowRebaseMerge", "false")):
+            self.assertEqual(resource["properties"][key], value)
+        unsafe = copy.deepcopy(doc)
+        unsafe["resources"]["newRepositoryExample"]["options"]["protect"] = "false"
+        with self.assertRaisesRegex(ValueError, "Protect and explicit provider"):
+            validate.project(unsafe, schema)
 
     def test_ignore_boundary_covers_exact_pinned_schema_complement(self):
         schema = json.loads((ROOT / ".cache/github-schema.json").read_text())
@@ -71,6 +105,9 @@ class RepositoryAdoptionTests(unittest.TestCase):
         self.assertEqual(inputs, reviewed_inputs, "Schema changed: review repository input ownership")
         self.assertEqual(len(inputs), 34)
         for logical_id, resource in self.repositories.items():
+            if logical_id not in {"repoOpsRepository", "ghAgenticWorkflowsRepository",
+                                  "githubUltimateRepository", "workspaceNuggetsRepository"}:
+                continue  # Only adopted resources need the narrow legacy ownership boundary.
             with self.subTest(logical_id=logical_id):
                 ignored = resource["options"]["ignoreChanges"]
                 self.assertIsInstance(ignored, list)
