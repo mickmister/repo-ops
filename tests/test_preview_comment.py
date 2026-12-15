@@ -144,6 +144,114 @@ class ReportingTests(unittest.TestCase):
                     self.assert_overlap_publication(secrets, encode("".join(selected)),
                                                     [encode(block) for block in selected])
 
+    def collision_environment(self):
+        env = environment()
+        env["PULUMI_BACKEND_URL"] = env["PULUMI_BACKEND_URL"].replace(
+            "private-bucket/private-prefix/repo-state", "repo-ops/private/repo-ops")
+        return env
+
+    def test_public_metadata_collision_publication(self):
+        for outcome in ("success", "failure"):
+            for update in (False, True):
+                for output in ("diff", "empty", "unavailable", "withheld"):
+                    with self.subTest(outcome=outcome, update=update, output=output):
+                        env = self.collision_environment()
+                        env["PREVIEW_OUTCOME"] = outcome
+                        values = [env[k] for k in report.SECRET_KEYS]
+                        values += ["repo-ops", "private", "/private/repo-ops",
+                                   "private/repo-ops", "private-account.r2.cloudflarestorage.com",
+                                   "https://private-account.r2.cloudflarestorage.com"]
+                        variants = set()
+                        for value in values:
+                            variants.update((value, value.replace("\r\n", "\n")))
+                            for ascii_only in (True, False):
+                                variants.add(json.dumps(value, ensure_ascii=ascii_only)[1:-1])
+                            for encoded in (quote(value, safe=""), quote(value, safe="/:"), quote_plus(value)):
+                                variants.update((encoded, report.re.sub(r"%[0-9A-F]{2}",
+                                    lambda m: m[0].lower(), encoded)))
+                            for encode in (base64.b64encode, base64.urlsafe_b64encode):
+                                encoded = encode(value.encode()).decode()
+                                variants.update((encoded, encoded.rstrip("=")))
+                        variants.update(html.escape(v) for v in tuple(variants))
+                        env["PREVIEW_OUTPUT"] = "\n".join(sorted(variants)) if output == "diff" else ""
+                        if output == "unavailable":
+                            env["PREVIEW_UNAVAILABLE"] = "Reporter input limit; output unavailable."
+                        if output == "withheld":
+                            # A credential formed by formatting forces safe fallback.
+                            env["AWS_SECRET_ACCESS_KEY"] = "</pre>"
+                            env["PREVIEW_OUTPUT"] = "raw-must-not-escape"
+                        api = FakeAPI(env)
+                        if update:
+                            api.comments = [comment()]
+                        if output == "withheld":
+                            with self.assertRaises(ValueError):
+                                report.publish(env, api)
+                        else:
+                            self.assertIn("published", report.publish(env, api))
+                        self.assertEqual(len(api.writes()), 1)
+                        self.assertEqual(api.writes()[0][0], "PATCH" if update else "POST")
+                        body = api.writes()[0][2]["body"]
+                        prefix = report.header(env)
+                        self.assertTrue(body.startswith(prefix))
+                        self.assertIn(report.MARKER, prefix)
+                        self.assertIn("<!-- repo-ops-run:123:1 -->", prefix)
+                        self.assertIn("/repo-ops/actions/runs/123/attempts/1", prefix)
+                        payload = body[len(prefix):]
+                        for variant in variants:
+                            self.assertNotIn(variant, payload)
+                            self.assertNotIn(variant, html.unescape(payload))
+                        if output == "withheld":
+                            self.assertIn(report.WITHHELD, payload)
+                            self.assertNotIn("raw-must-not-escape", body)
+                        else:
+                            self.assertNotIn(report.WITHHELD, body)
+
+    def test_header_boundary_is_exact_and_not_repeatable(self):
+        env = self.collision_environment()
+        prefix = report.header(env)
+        for body in (prefix + prefix, prefix + html.escape(prefix),
+                     "extra" + prefix, prefix.replace("Commit:", "Other:"),
+                     prefix + "repo-ops", prefix + "repo&#45;ops"):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                report.assert_safe(body, env)
+        env["PREVIEW_OUTPUT"] = prefix + "\nrepo-ops\n" + prefix
+        api = FakeAPI(env)
+        report.publish(env, api)
+        payload = api.writes()[0][2]["body"][len(prefix):]
+        self.assertNotIn("repo-ops", html.unescape(payload))
+        # Notices and footer remain untrusted too, including decoded HTML.
+        env["PREVIEW_OUTPUT"] = ""
+        env["PREVIEW_UNAVAILABLE"] = "repo-ops"
+        api = FakeAPI(env)
+        with self.assertRaises(ValueError):
+            report.publish(env, api)
+        self.assertIn(report.WITHHELD, api.writes()[0][2]["body"])
+        env = self.collision_environment()
+        env.update(PULUMI_STACK="truncated", PREVIEW_OUTPUT="x" * 60000)
+        api = FakeAPI(env)
+        with self.assertRaises(ValueError):
+            report.publish(env, api)
+        self.assertIn(report.WITHHELD, api.writes()[0][2]["body"])
+
+    def test_credentials_in_public_header_never_declassified(self):
+        for key in report.CREDENTIAL_KEYS:
+            for value in ("repo-ops", "Pulumi"):
+                with self.subTest(key=key, value=value):
+                    env = self.collision_environment()
+                    env[key] = value
+                    api = FakeAPI(env)
+                    with self.assertRaises(ValueError):
+                        report.publish(env, api)
+                    self.assertFalse(api.calls)
+        # Encoded credential forms in even the trusted header are forbidden.
+        env = self.collision_environment()
+        for value, public_text in (("a/b", "a%2Fb"), ("a&b", "a&amp;b"),
+                                   ("a/b", "YS9i"), ('a"b', 'a\\"b')):
+            env["AWS_SECRET_ACCESS_KEY"] = value
+            with patch.object(report, "header", return_value=public_text):
+                with self.assertRaises(ValueError):
+                    report.assert_safe(public_text + "\nsafe", env)
+
     def test_sanitization_fails_closed_and_marks_job_failed(self):
         env = environment()
         env["PREVIEW_OUTPUT"] = "do-not-publish-raw"
@@ -323,6 +431,35 @@ class ReportingTests(unittest.TestCase):
             with contextlib.redirect_stderr(output):
                 self.assertEqual(report.main(), 1)
         self.assertNotIn("sensitive API response", output.getvalue())
+
+    def test_stage_diagnostics_are_fixed_and_safe(self):
+        for label in ("input", "identity", "redaction", "pr-lookup", "comments", "head", "publication"):
+            env = self.collision_environment()
+            stderr = io.StringIO()
+            real_api = FakeAPI(env)
+            def api(method, url, body=None):
+                fail = ((label == "pr-lookup" and "/pulls?" in url) or
+                        (label == "comments" and "/comments?" in url) or
+                        (label == "head" and "/git/ref/" in url) or
+                        (label == "publication" and method != "GET"))
+                if fail:
+                    raise RuntimeError("sensitive API body https://private.invalid secret-name")
+                return real_api(method, url, body)
+            if label == "identity":
+                env["GITHUB_EVENT_NAME"] = "pull_request_target"
+            if label == "redaction":
+                env["AWS_SECRET_ACCESS_KEY"] = "repo-ops"
+            stdin = "not-json" if label == "input" else '""'
+            with patch.dict(report.os.environ, env, clear=True), \
+                    patch.object(report.sys, "stdin", io.StringIO(stdin)), \
+                    patch.object(report, "GitHub", return_value=api), \
+                    contextlib.redirect_stderr(stderr):
+                self.assertEqual(report.main(), 1)
+            lines = stderr.getvalue().splitlines()
+            self.assertIn(f"Preview comment stage failed: {label}.", lines)
+            self.assertTrue(all(line in (
+                f"Preview comment stage failed: {label}.",
+                "Preview comment failed. No raw output or API error details were logged.") for line in lines))
 
     def test_transport_uses_only_workflow_token_and_rejects_redirect(self):
         response = MagicMock()

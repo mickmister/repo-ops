@@ -251,8 +251,14 @@ HTML-escaped versions of these forms are also supported, including existing esca
 Each sanitization pass finds matches at every original start position and removes the union of overlapping spans
 before replacement, including crossing, chained, and same-position nested matches. No sensitive prefix or suffix
 of those matched spans is retained just because another match starts earlier.
-After control cleanup, escaping, and truncation, the whole body and its HTML-decoded form are checked again.
-Any remaining match introduced by replacement labels, formatting, or metadata withholds the diff rather than risking disclosure.
+After control cleanup, escaping, and truncation, credentials are checked across the whole final body and its
+HTML-decoded form, including the generated header. Private backend/stack/account metadata checks exclude
+only the exact leading header generated from the validated public marker, run/attempt, outcome, SHA, and run URL.
+This permits a private bucket component equal to the public repository name without declassifying credentials.
+The exact prefix must match; only its leading length is sliced. Repeated headers or public strings in the diff
+are still payload and receive all metadata and credential checks. Notices, counts, replacement labels, and
+truncation footer are also payload, checked both as formatted and HTML-decoded text.
+Any remaining payload match or whole-body credential match withholds the diff rather than risking disclosure.
 These are explicit replacements, not a guarantee for arbitrary encodings or private repository metadata.
 Actions log masking alone does not protect API submissions. Review the public diff exposure before approval.
 
@@ -268,7 +274,10 @@ The pinned action does not guarantee captured stdout after a failed preview.
 In that case, the comment reports failure and unavailable details without rerunning preview.
 The preview failure still fails the job. A reporting failure also fails the job.
 If redaction fails, the reporter posts only a fixed safe notice and fails the job.
-If that notice or its metadata also matches a known secret, it posts nothing and fails.
+If the fallback payload matches private metadata or any part of the body (including its public header) matches
+a credential, it posts nothing and fails. No credential is declassified even if it equals `repo-ops` or `Pulumi`.
+Failures emit fixed stage labels: `input`, `identity`, `redaction`, `pr-lookup`, `comments`, `head`, or `publication`.
+They never log raw exceptions, API bodies, URLs, or secret names/values. A withheld notice still fails the reporter.
 It never uploads raw output, plans, state, or attachments.
 
 The reporter bounds the comment below 60,000 UTF-8 bytes and labels truncated text.

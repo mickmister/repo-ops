@@ -23,6 +23,13 @@ Static checks enforce diff output, disabled color, suppressed stack outputs, dis
 Mocked tests cover redaction, encoded values, HTML, Unicode length limits, stale or closed heads, pagination, comment ownership, and API failures.
 No hosted comment test ran as part of these local checks. It requires approval of the updated branch workflow.
 
+Parent inspection of actual hosted run **49437202936**, job **152177167312**, found the Pulumi step successful
+with exactly two stack/provider creations proposed, but the reporter failed within 0.05 seconds and posted no comment.
+Masked logs showed valid JSON stdin preview data. Parent reproduced the deterministic cause with synthetic values:
+the configured backend's `repo-ops` component collided with the reporter's own public marker/run stamp/run URL.
+The old whole-body metadata scan withheld the diff, then rejected the same public header on the fallback before API use.
+This records the failed hosted reporter and successful preview, not hosted proof of the fix below.
+
 ### Reporter transport hardening and final local checks
 
 Raw stdout no longer enters `PREVIEW_OUTPUT` in the runner environment (which could fail Linux's per-string
@@ -50,14 +57,24 @@ This removes the union of original crossing, chained, and same-position nested m
 sensitive suffix/prefix when an earlier match consumes an overlap. Publication-level FakeAPI regressions exercise
 success and failure outcomes with raw, percent/form, JSON, HTML, and padded/unpadded standard/URL-safe base64 overlaps.
 They assert the exact redacted diff and absence of sensitive fragments, not just absence of complete secret values.
-The complete final body plus its HTML-decoded form is still checked after formatting/truncation. Any remaining
-formatting/replacement match withholds details. The fallback notice is checked before API use too; if metadata or
-that notice matches a secret, no API request is made and reporting fails.
+After formatting/truncation, credentials and their supported variants are checked across the entire final body,
+including its generated public header, both as formatted and HTML-decoded text. Private backend/stack/account
+metadata checks exclude only the exact leading deterministic generated header; its exact prefix is validated and
+only that leading length is sliced. The entire remaining payload (including counts, notices, replacement labels,
+and footer) receives all metadata and credential checks. Header strings repeated in the diff are never exempt.
+Full backend URL, components, account, and stack remain redacted in the diff even when equal to public repo facts.
+The fallback receives the same checks before API use; a credential equal to `repo-ops` or `Pulumi` prevents all API calls.
+
+New publication regressions use synthetic `s3://repo-ops/private/repo-ops` backend paths with the existing endpoint
+query. They exercise both outcomes, create/update, supported encoded values, empty/unavailable output and withheld
+fallback, exact public marker/run-link preservation, repeated-header rejection, notices/footer checks, and credential
+collisions across all credential inputs. Existing crossing/chained encoded overlap tests remain unchanged.
+Fixed safe diagnostics distinguish input/identity/redaction/PR lookup/comments/head/publication without raw errors.
 This is not a guarantee for arbitrary encodings, unknown secrets, or nonsecret private inventory.
 
 Final local results in this worktree:
-- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: **46 tests passed**.
-- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate.py`: pinned provider-schema/native-YAML and workflow checks passed using the existing cache.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: **50 tests passed**.
+- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate.py`: pinned provider-schema/native-YAML and workflow checks passed using freshly downloaded public checksum-verified schema/tool cache.
 - `.cache/actionlint -shellcheck= .github/workflows/*.yml`: passed, no diagnostics (ShellCheck disabled).
 - `git diff --check`: passed.
 

@@ -39,6 +39,9 @@ The reporter updates its identified `github-actions[bot]` comment and rejects ol
 It explicitly redacts known credentials and private backend values before the API call,
 removing the union of overlapping original matches, including crossing and chained spans.
 It suppresses stack outputs and escapes preview text, then checks the final body again for known secrets.
+Only the exact leading generated public marker/result/SHA/run-link header is exempt from private backend,
+stack, and account metadata checks; credentials are checked across the entire body, including that header.
+Repeated header text in the diff is never exempt. Reporter failures log only fixed stage labels, not raw errors.
 Long diffs are truncated with a notice; output exceeding the JSON input limit is reported as unavailable, not as a diff.
 Output travels as JSON on stdin, not a potentially oversized environment variable.
 This is a public diff of declared repository configuration. Review that exposure before approval.
