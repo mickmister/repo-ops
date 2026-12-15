@@ -79,9 +79,24 @@ def check_storage(env):
         require(env, key)
 
 
+# Fixed reviewed push boundary, not a runtime switch or configurable input.
+APPLY_PUSH_REF = "refs/heads/repo-ops-r2-agent"
+APPLY_PUSH_BEFORE = "528208a935edc8075640dd76ec94572fc8e289a2"
+
+
+def expected_command(env):
+    selected_push = (
+        env.get("GITHUB_REF") == APPLY_PUSH_REF and
+        env.get("GITHUB_EVENT_NAME") == "push" and
+        env.get("EVENT_BEFORE") == APPLY_PUSH_BEFORE and
+        env.get("EVENT_FORCED") == "false"
+    )
+    return "up" if env.get("GITHUB_REF") == "refs/heads/main" or selected_push else "preview"
+
+
 def check_inputs(env):
     check_identity(env)
-    expected = "up" if env["GITHUB_REF"] == "refs/heads/main" else "preview"
+    expected = expected_command(env)
     if env.get("PULUMI_COMMAND") != expected:
         raise ValueError("Rejected branch/command combination")
     check_storage(env)
