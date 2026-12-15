@@ -9,10 +9,6 @@ import urllib.parse
 import urllib.request
 
 
-# Temporary PR #3 adoption route. Remove the PR ref before merging the final policy.
-APPLY_REFS = ("refs/heads/main", "refs/heads/repo-ops-r2-agent")
-
-
 def require(env, key):
     value = env.get(key, "")
     if not value.strip() or value != value.strip():
@@ -85,7 +81,7 @@ def check_storage(env):
 
 def check_inputs(env):
     check_identity(env)
-    expected = "up" if env["GITHUB_REF"] in APPLY_REFS else "preview"
+    expected = "up" if env["GITHUB_REF"] == "refs/heads/main" else "preview"
     if env.get("PULUMI_COMMAND") != expected:
         raise ValueError("Rejected branch/command combination")
     check_storage(env)

@@ -2,26 +2,27 @@
 
 Every branch push and input-free manual dispatch uses the same owner-approved
 routing: exact `refs/heads/main` applies then accepts invitations after success;
-temporarily, exact `refs/heads/repo-ops-r2-agent` also applies the adoption baseline.
-That branch skips acceptance and preview comments. All other valid branches preview
-and report a redacted diff to the matching PR. Restore main-only applies before merging PR #3.
+all other valid branches preview and report a redacted diff to the matching PR.
 
-## Current scope: narrow repository adoption and three unchanged grants
+## Current scope: repository merge policy and three unchanged grants
 
 The root keeps the pinned `mickmister` provider (`6.6.0`) and three singular
 `RepositoryCollaborator` resources granting `mickmister-agent` personal-account
 `push` on `gh-agentic-workflows`, `github-ultimate`, and `workspace-nuggets`.
 Their logical IDs, grant strings, and acceptance allowlist are unchanged.
-Four native Repository imports add those repositories plus `repo-ops` itself.
+Four native Repository resources manage those repositories plus `repo-ops` itself.
+The baseline imports succeeded in run `49497640599` at `0bd60fb`:
+four imported resources and five unchanged resources. This update removes the import
+options, declares the final merge policy, and restores main-only applies.
 All resources use `${github}` explicitly and `protect: true`. Unrelated grants
 remain unmanaged and are not revoked. No branch/protection-policy resources or
 invitation accepters are included.
 
 ### Repository adoption stage
 
-This stage imports existing settings only; it must not create repositories or
-change settings/defaults. Parent-supplied public API observations establish this
-baseline (not a new local observation):
+The completed adoption stage imported existing settings without changing them.
+A read-only GitHub check after the apply confirmed this baseline. These are adoption
+values, not the desired merge policy in the current declarations:
 
 | Repository | allowAutoMerge | allowSquashMerge | allowMergeCommit | allowRebaseMerge | Default branch (unmanaged) |
 | --- | --- | --- | --- | --- | --- |
@@ -38,30 +39,20 @@ The Pulumi YAML runtime does not support aliases; the local loader rejects them 
 On import the pinned engine copies old ignored inputs before Check/Diff; on later
 updates the existing `refresh: true` preserves refreshed unrelated values.
 
-1. Review the successful adoption preview at `4cf1847` (run `49480264100`).
-   Require exactly the four matching repository imports, unchanged grants,
-   and no repository creation, replacement, rename, settings, or branch changes.
-   **Reject import-mismatch warnings even if preview succeeds.** If settings have
-   drifted, review and update the baseline before retrying. Provider Read may need
-   actual owner permissions; preview establishes that, not local static tests.
-2. Push the temporary routing update to `repo-ops-r2-agent`. Approve its branch apply
-   in `repo-ops-admin` to adopt state before merging the PR.
-   Verify all four imports succeeded before proceeding. `repo-ops` already matches
-   the desired settings externally, but still needs state adoption.
-3. Only after successful adoption, make the final update in the same PR:
-   remove all four `import` options; keep logical IDs, provider, protection, names,
-   and ignore list stable; set **all four** repositories to `allowAutoMerge: true`,
-   `allowSquashMerge: true`, `allowMergeCommit: false`, `allowRebaseMerge: false`.
-   Restore main-only apply routing in the workflow, preflight, reporter, validator,
-   and tests in that same update. The branch push must preview only intended
-   merge-setting updates (repo-ops should be unchanged). Merge the PR, then approve
-   the main apply. Do not close the policy goal until
-   actual imports and this follow-up apply are verified.
+1. Review the completed baseline import evidence in run `49497640599`.
+   It reports four imported resources and five unchanged resources.
+2. Push this final PR update and approve its preview in `repo-ops-admin`.
+   Expect three repository updates: enable auto-merge on the three grant targets,
+   and disable merge commits and rebase merging on `workspace-nuggets`.
+   Expect `repo-ops`, the provider, the stack, and all three grants to remain unchanged.
+   Reject repository creation, replacement, deletion, imports, or unrelated setting changes.
+3. After reviewing the preview, merge the PR and approve the main apply.
+   Verify the final flags through GitHub before closing the policy goal.
 
 CLI **3.153.1** requires matching declarative import inputs; it does not perform
 import-and-update in one step. See the pinned source evidence in
 [docs/verification.md](docs/verification.md#pinned-import-semantics).
-The temporary false auto-merge flags above enable adoption, not the final policy.
+The historical false auto-merge flags in the table enabled adoption, not the final policy.
 Scope is **all repositories managed by this repo**, not all account-owned repos.
 Future enrollment requires reviewed configuration additions; grant coverage tests
 prevent adding a managed grant without a corresponding repository declaration.
@@ -152,15 +143,14 @@ This project does not create them.
    The initial provider-only preview already succeeded. For the current adoption,
    follow the matching-import checks above; the three existing grants should remain
    unchanged. Preview sends no invitations.
-   For PR #3, use the temporary branch import apply and final routing restoration above.
+   The PR #3 branch import apply completed. Use the final policy preview procedure above.
    After review of the final policy preview, merge to `main` and approve its real apply separately.
    Do not approve stale queued deployments. Preflight requires the exact triggering branch's current SHA.
 
 The job guard rejects wrong repositories, tags, unsupported events, and deleted
 pushes before environment jobs. Checkout uses the immutable event SHA without
-persisted credentials. Preflight requires `up` on exact `refs/heads/main` and,
-temporarily, exact `refs/heads/repo-ops-r2-agent`. It requires `preview` on every
-other valid branch ref. Manual dispatch has no command
+persisted credentials. Preflight requires `up` only on exact `refs/heads/main`
+and `preview` on every other valid branch ref. Manual dispatch has no command
 input and follows identical routing. Apply/preview requires preflight success.
 Missing credentials fail closed after approval.
 No credentials enter summaries or artifacts.
@@ -551,8 +541,8 @@ outputs or logs; do not enable Pulumi debug output.
 
 ## 5. Daily operation and recovery
 
-A push to `main` or, temporarily, `repo-ops-r2-agent` requests owner approval for apply.
-Other branch pushes request owner approval for preview. Secretless PR Validate remains separate.
+A main push requests owner approval for apply. Other branch pushes request owner
+approval for preview. Secretless PR Validate remains separate.
 Review branch source before releasing credentials to either mode.
 Preflight uses the read-only workflow token to read the exact triggering branch's
 current ref through the singular Git ref endpoint. It encodes Unicode, `#`, and

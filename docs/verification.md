@@ -2,17 +2,25 @@
 
 ## Current declarations and verification limits
 
-The root now adds four native `github:index/repository:Repository` imports to the
+The root declares four native `github:index/repository:Repository` resources alongside the
 unchanged `mickmister` provider (`6.6.0`) and three collaborator grants. Scope is
 those managed grant targets plus `repo-ops`, not all GitHub-account-owned repos.
-This is a matching import-only baseline, not final merge-policy enforcement.
+The baseline import apply succeeded in run `49497640599` at `0bd60fb`.
+It reports `4 imported` and `5 unchanged`. The preview-comment and invitation-acceptance
+steps correctly skipped. A read-only GitHub check confirmed the baseline merge flags
+and default branches after the apply.
+This update removes import options, declares auto/squash true and merge/rebase false
+on all four repositories, and restores non-main previews with main-only applies.
+Local checks passed: all 67 tests, pinned provider-schema and workflow validation,
+actionlint, and `git diff --check`. The expected next preview is three repository
+updates and six unchanged resources. No final-policy preview or apply ran locally.
 The [runbook table](../RUNBOOK.md#repository-adoption-stage) records parent-supplied
-public API observations; no new local API inventory was taken. All four imports
+public API observations for adoption, confirmed by the post-apply check. All four resources
 use exact short names, explicit `${github}`, `protect: true`, and stable logical
 IDs. Properties contain only `name` and the four merge flags. The other 29 of 34
 pinned schema inputs are explicitly ignored with a separate list per repository;
 no default branch, visibility, description, or guessed defaults are declared.
-No repository creation, rename, settings migration, or branch change is intended.
+Only the intended merge-setting updates are expected in the next preview.
 Singular grants remain non-authoritative and preserve unrelated collaborators.
 
 ### Pinned import semantics
@@ -26,20 +34,16 @@ warns **"importing this resource will fail"** in preview and errors on actual ap
 Thus preview success with that warning is not approval evidence. Newer docs that
 say import-and-update do not establish behavior for pinned CLI **3.153.1**.
 
-Matching baseline imports must be owner-previewed and applied first. The temporary
-route applies exact branch `repo-ops-r2-agent` with owner approval before PR #3 merges.
-Other non-main branches still preview. Branch applies skip invitation acceptance and
-preview comments. Only after state adoption must the final update in the same PR
-restore main-only routing, remove `import`, and set all
-four repositories to auto/squash true, merge/rebase false, retaining stable IDs
-and the ignore boundary. Existing refresh-enabled updates preserve unrelated
-imported settings. Provider Read permission and actual import success still need
-approved live evidence. No import or final-policy proof is claimed here; parent
-owns publication, approval, and follow-up tracking. Capability does not opt every
+The temporary route applied exact branch `repo-ops-r2-agent` with owner approval
+before PR #3 merged. That apply completed baseline adoption. This final update in
+the same PR restores main-only routing, removes `import`, and sets the final flags,
+retaining stable IDs and the ignore boundary. Existing refresh-enabled updates
+preserve unrelated imported settings. Final-policy enforcement still needs a reviewed
+branch preview and approved main apply. Capability does not opt every
 PR into auto-merge or bypass existing required reviews/checks.
 
 The root-specific tests compare repository coverage with collaborator targets plus
-self, verify exact import IDs/baselines/ownership, and compare every ignored name
+self, verify stable IDs/final merge policy/ownership without import options, and compare every ignored name
 against the pinned schema complement. Schema input-set changes require review.
 These test-only checks leave the general validator's valid native adoption feature
 intact, rather than restricting arbitrary projects or inventing a generator.

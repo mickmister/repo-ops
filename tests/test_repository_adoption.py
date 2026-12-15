@@ -1,4 +1,4 @@
-"""Root adoption contract, not restrictions on the general YAML validator."""
+"""Root merge-policy contract, not restrictions on the general YAML validator."""
 import json
 from pathlib import Path
 import sys
@@ -34,13 +34,13 @@ class RepositoryAdoptionTests(unittest.TestCase):
         self.assertEqual(set(names), grants | {"repo-ops"})
         self.assertEqual(len(names), len(set(names)), "Duplicate repository adoption")
 
-    def test_stable_ids_matching_imports_and_observed_baselines(self):
-        # auto, squash, merge, rebase: deliberately NOT the final policy yet.
+    def test_stable_ids_and_final_merge_policy_without_imports(self):
+        # auto, squash, merge, rebase: the same policy on every managed repository.
         expected = {
             "repoOpsRepository": ("repo-ops", "true", "true", "false", "false"),
-            "ghAgenticWorkflowsRepository": ("gh-agentic-workflows", "false", "true", "false", "false"),
-            "githubUltimateRepository": ("github-ultimate", "false", "true", "false", "false"),
-            "workspaceNuggetsRepository": ("workspace-nuggets", "false", "true", "true", "true"),
+            "ghAgenticWorkflowsRepository": ("gh-agentic-workflows", "true", "true", "false", "false"),
+            "githubUltimateRepository": ("github-ultimate", "true", "true", "false", "false"),
+            "workspaceNuggetsRepository": ("workspace-nuggets", "true", "true", "false", "false"),
         }
         self.assertEqual(set(self.repositories), set(expected))
         for logical_id, values in expected.items():
@@ -50,8 +50,7 @@ class RepositoryAdoptionTests(unittest.TestCase):
                 self.assertEqual(set(props), self.owned)
                 self.assertEqual(tuple(props[k] for k in (
                     "name", "allowAutoMerge", "allowSquashMerge", "allowMergeCommit", "allowRebaseMerge")), values)
-                self.assertEqual(set(options), {"provider", "protect", "import", "ignoreChanges"})
-                self.assertEqual(options["import"], props["name"])
+                self.assertEqual(set(options), {"provider", "protect", "ignoreChanges"})
                 self.assertEqual(options["provider"], "${github}")
                 self.assertEqual(options["protect"], "true")
 

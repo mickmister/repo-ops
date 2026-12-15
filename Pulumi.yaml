@@ -1,6 +1,6 @@
 name: repo-ops
 runtime: yaml
-description: Narrow repository settings adoption and three explicit collaborator grants.
+description: Auto-merge and squash-only policy with three explicit collaborator grants.
 resources:
   github:
     type: pulumi:providers:github
@@ -8,7 +8,7 @@ resources:
       version: 6.6.0
     properties:
       owner: mickmister
-  # Import-only baseline: match observed settings before the follow-up policy update.
+  # Baseline imports completed before this merge-policy update.
   repoOpsRepository:
     type: github:index/repository:Repository
     properties:
@@ -20,7 +20,6 @@ resources:
     options:
       provider: ${github}
       protect: true
-      import: repo-ops
       # Own only name and the four merge flags; preserve every other pinned input.
       ignoreChanges:
         - allowUpdateBranch
@@ -56,14 +55,13 @@ resources:
     type: github:index/repository:Repository
     properties:
       name: gh-agentic-workflows
-      allowAutoMerge: false
+      allowAutoMerge: true
       allowSquashMerge: true
       allowMergeCommit: false
       allowRebaseMerge: false
     options:
       provider: ${github}
       protect: true
-      import: gh-agentic-workflows
       ignoreChanges:
         - allowUpdateBranch
         - archiveOnDestroy
@@ -98,14 +96,13 @@ resources:
     type: github:index/repository:Repository
     properties:
       name: github-ultimate
-      allowAutoMerge: false
+      allowAutoMerge: true
       allowSquashMerge: true
       allowMergeCommit: false
       allowRebaseMerge: false
     options:
       provider: ${github}
       protect: true
-      import: github-ultimate
       ignoreChanges:
         - allowUpdateBranch
         - archiveOnDestroy
@@ -140,14 +137,13 @@ resources:
     type: github:index/repository:Repository
     properties:
       name: workspace-nuggets
-      allowAutoMerge: false
+      allowAutoMerge: true
       allowSquashMerge: true
-      allowMergeCommit: true
-      allowRebaseMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
     options:
       provider: ${github}
       protect: true
-      import: workspace-nuggets
       ignoreChanges:
         - allowUpdateBranch
         - archiveOnDestroy

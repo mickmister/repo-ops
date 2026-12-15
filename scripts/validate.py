@@ -106,8 +106,8 @@ def workflow(doc):
     need(job["environment"] == "repo-ops-admin", "Missing environment")
     guard = " ".join(job["if"].split())
     need(guard == "github.repository == 'mickmister/repo-ops' && github.repository_owner == 'mickmister' && startsWith(github.ref, 'refs/heads/') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.deleted == false))", "Job guard changed")
-    routing = "${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/repo-ops-r2-agent') && 'up' || 'preview' }}"
-    need(job["name"] == "${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/repo-ops-r2-agent') && 'Apply branch' || 'Preview branch' }}", "Clear operation display")
+    routing = "${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}"
+    need(job["name"] == "${{ github.ref == 'refs/heads/main' && 'Apply main' || 'Preview branch' }}", "Clear operation display")
     need(job["timeout-minutes"] == "30", "Bounded timeout")
     steps = job["steps"]
     need(set(doc) == {"name", "on", "permissions", "concurrency", "jobs"}, "Unexpected workflow field")
@@ -145,7 +145,7 @@ def workflow(doc):
         EVENT_DELETED="${{ toJSON(github.event.deleted) }}",
         REDACT_REPO_OPS_PAT="${{ secrets.REPO_OPS_PAT }}", PULUMI_STACK="${{ secrets.PULUMI_STACK }}")
     need(set(report) == {"name", "if", "env", "run"}, "Unexpected reporting field")
-    need(report["if"] == "${{ !cancelled() && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/repo-ops-r2-agent' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure') }}", "Exact preview-only reporting guard required")
+    need(report["if"] == "${{ !cancelled() && github.ref != 'refs/heads/main' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure') }}", "Exact nonmain preview reporting guard required")
     report_run = ("python3 scripts/preview_comment.py <<'REPO_OPS_PREVIEW_JSON'\n"
                   "${{ toJSON(steps.pulumi.outputs.output || '') }}\nREPO_OPS_PREVIEW_JSON\n")
     need(report["env"] == report_env and report["run"] == report_run, "Exact isolated JSON-stdin reporting wiring required")

@@ -346,12 +346,14 @@ class ReportingTests(unittest.TestCase):
         self.assertNotIn("first\nsecond", report.render(env))
 
     def test_create_exact_branch_lookup_and_builtin_token(self):
-        env = environment()
-        api = FakeAPI(env)
-        self.assertIn("published", report.publish(env, api))
-        expected = urlencode({"state": "open", "head": "mickmister:" + env["GITHUB_REF"][11:]})
-        self.assertIn(expected, api.calls[0][1])
-        self.assertEqual(api.writes()[0][0:2], ("POST", report.API + "/issues/42/comments"))
+        for ref in (environment()["GITHUB_REF"], "refs/heads/repo-ops-r2-agent"):
+            with self.subTest(ref=ref):
+                env = dict(environment(), GITHUB_REF=ref)
+                api = FakeAPI(env)
+                self.assertIn("published", report.publish(env, api))
+                expected = urlencode({"state": "open", "head": "mickmister:" + env["GITHUB_REF"][11:]})
+                self.assertIn(expected, api.calls[0][1])
+                self.assertEqual(api.writes()[0][0:2], ("POST", report.API + "/issues/42/comments"))
 
     def test_no_pr_foreign_closed_wrong_branch_or_stale_sha(self):
         env = environment()
@@ -416,7 +418,6 @@ class ReportingTests(unittest.TestCase):
     def test_main_wrong_event_and_skipped_action_rejected(self):
         env = environment()
         for key, value in (("GITHUB_REF", "refs/heads/main"), ("PREVIEW_OUTCOME", "skipped"),
-                           ("GITHUB_REF", "refs/heads/repo-ops-r2-agent"),
                            ("GITHUB_EVENT_NAME", "pull_request_target"), ("EVENT_DELETED", "true")):
             candidate = dict(env, **{key: value})
             api = FakeAPI(candidate)
