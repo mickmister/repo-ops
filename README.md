@@ -29,6 +29,21 @@ Before approval, review that branch's workflow, scripts, and Pulumi program.
 Preview receives the same admin PAT as apply. It does not sandbox arbitrary branch
 code. Public logs can expose nonsecret private inventory and provider metadata.
 
+After an attempted branch preview, the workflow finds the branch's open PR in this repository.
+It assumes at most one open PR per branch. It requires the exact previewed commit before it posts a comment.
+With no matching PR, preview runs without a comment. Opening a PR alone does not trigger preview.
+A later push or rerun can add the comment.
+
+The comment includes the result, actual diff, resource counts when available, commit SHA, and run link.
+The reporter updates its identified `github-actions[bot]` comment and rejects older runs that try to overwrite newer results.
+It explicitly redacts known credentials and private backend values before the API call,
+removing the union of overlapping original matches, including crossing and chained spans.
+It suppresses stack outputs and escapes preview text, then checks the final body again for known secrets.
+Long diffs are truncated with a notice; output exceeding the JSON input limit is reported as unavailable, not as a diff.
+Output travels as JSON on stdin, not a potentially oversized environment variable.
+This is a public diff of declared repository configuration. Review that exposure before approval.
+See the runbook for supported redaction forms and failure behavior.
+
 `examples/disposable/Pulumi.yaml` is a separate, opt-in project demonstrating a
 real public repository, initialized/renamed default branch `main`, owner CODEOWNERS,
 a single explicit collaborator with `push`, and main protection requiring one
@@ -55,6 +70,7 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 - `.github/workflows/initialize-stack.yml`: manual, owner-approved empty stack initialization only.
 - `scripts/bootstrap.py`: shared input/current-head guards, exact CLI version, login, and fixed stack initialization.
 - `scripts/preflight.py`: post-approval identity, input, branch/command, and current-branch checks.
+- `scripts/preview_comment.py`: explicit redaction, current-PR lookup, and workflow-bot comments.
 - `scripts/validate.py`, `tests/`: bounded schema/security checks and negative cases.
 - [RUNBOOK.md](RUNBOOK.md): exact bootstrap, adoption, recovery, and storage decisions.
 - [docs/verification.md](docs/verification.md): pinned sources, semantics, evidence limits.
@@ -127,8 +143,9 @@ when their declared names/settings and public log exposure are knowingly approve
 a separate private inventory is an option for confidential metadata.
 Read the runbook in full before supplying any credential.
 The earlier preview failed at `selectStack`. The subsequent approved bootstrap initialized the configured stack.
-A successful provider preview remains pending and requires fresh owner approval. Preview can read GitHub resources but must not
-write them. Backend metadata and lock activity are not GitHub resource changes.
+The approved [provider-only preview](https://github.com/mickmister/repo-ops/actions/runs/49421916247) succeeded with exactly two proposed stack/provider creations.
+It proposed no GitHub repository changes. Future previews need fresh owner approval.
+Preview can read GitHub resources but must not write them. Backend metadata and lock activity are not GitHub resource changes.
 All Pulumi runs share one non-canceling concurrency group. GitHub can replace
 pending runs, so not every pushed commit necessarily executes. Preflight rejects
 a run whose exact triggering branch no longer points to its immutable SHA.

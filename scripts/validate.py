@@ -96,7 +96,7 @@ def workflow(doc):
     need(set(doc["on"]) == {"push", "workflow_dispatch"}, "Privileged trigger")
     need(doc["on"]["push"] == {"branches": ["**"]}, "All branch pushes, no tags")
     need(doc["on"]["workflow_dispatch"] == "", "No dispatch mode inputs")
-    need(doc["permissions"] == {"contents": "read"}, "Minimal token")
+    need(doc["permissions"] == {"contents": "read", "pull-requests": "write"}, "Minimal reporting token")
     need(doc["concurrency"] == {"group": "repo-ops-admin-apply", "cancel-in-progress": "false"}, "Serial non-cancelling Pulumi operations")
     need(set(doc["jobs"]) == {"apply"}, "Unexpected privileged job")
     job = doc["jobs"]["apply"]
@@ -110,12 +110,12 @@ def workflow(doc):
     need(set(doc) == {"name", "on", "permissions", "concurrency", "jobs"}, "Unexpected workflow field")
     need(set(job) == {"name", "if", "environment", "runs-on", "timeout-minutes", "steps"}, "Unexpected job field")
     need(job["runs-on"] == "ubuntu-24.04", "Runner changed")
-    need(len(steps) == 3, "Unexpected privileged steps")
-    checkout, preflight, action = steps
+    need(len(steps) == 4, "Unexpected privileged steps")
+    checkout, preflight, action, report = steps
     need(checkout == {"uses": CHECKOUT, "with": {"ref": "${{ github.sha }}", "persist-credentials": "false"}}, "Checkout safety")
     # No conditions or continue-on-error: implicit success() blocks the action on failure.
     need(set(preflight) == {"name", "env", "run"}, "Unexpected preflight field")
-    need(set(action) == {"name", "env", "uses", "with"}, "Unexpected action field")
+    need(set(action) == {"name", "id", "env", "uses", "with"} and action["id"] == "pulumi", "Unexpected action field")
     need(preflight["run"] == "python3 scripts/preflight.py", "Mandatory post-approval preflight")
     common_env = {
         "PULUMI_BACKEND_URL": "${{ secrets.PULUMI_BACKEND_URL }}",
@@ -131,8 +131,18 @@ def workflow(doc):
          GH_READ_TOKEN="${{ github.token }}", PULUMI_STACK="${{ secrets.PULUMI_STACK }}"),
          "Exact preflight secret wiring required")
     need(action["uses"] == PULUMI, "Official action pin")
-    need(action["with"] == {"command": routing, "pulumi-version": "3.153.1", "cloud-url": "${{ secrets.PULUMI_BACKEND_URL }}", "stack-name": "${{ secrets.PULUMI_STACK }}", "upsert": "false", "refresh": "true", "comment-on-pr": "false", "comment-on-summary": "false"}, "Fail-closed apply options")
+    need(action["with"] == {"command": routing, "pulumi-version": "3.153.1", "cloud-url": "${{ secrets.PULUMI_BACKEND_URL }}", "stack-name": "${{ secrets.PULUMI_STACK }}", "upsert": "false", "refresh": "true", "diff": "true", "color": "never", "suppress-outputs": "true", "comment-on-pr": "false", "comment-on-summary": "false"}, "Fail-closed apply options")
     need(action["env"] == dict(common_env, GITHUB_OWNER="mickmister", PULUMI_SKIP_UPDATE_CHECK="true"), "Exact action secret wiring required")
+    report_env = {k: v for k, v in common_env.items() if k not in ("GITHUB_TOKEN", "AWS_REGION")}
+    report_env.update(
+        GH_COMMENT_TOKEN="${{ github.token }}", PREVIEW_OUTCOME="${{ steps.pulumi.outcome }}",
+        EVENT_DELETED="${{ toJSON(github.event.deleted) }}",
+        REDACT_REPO_OPS_PAT="${{ secrets.REPO_OPS_PAT }}", PULUMI_STACK="${{ secrets.PULUMI_STACK }}")
+    need(set(report) == {"name", "if", "env", "run"}, "Unexpected reporting field")
+    need(" ".join(report["if"].split()) == "!cancelled() && github.ref != 'refs/heads/main' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure')", "Only attempted branch previews can report")
+    report_run = ("python3 scripts/preview_comment.py <<'REPO_OPS_PREVIEW_JSON'\n"
+                  "${{ toJSON(steps.pulumi.outputs.output || '') }}\nREPO_OPS_PREVIEW_JSON\n")
+    need(report["env"] == report_env and report["run"] == report_run, "Exact isolated JSON-stdin reporting wiring required")
 
 
 def bootstrap_workflow(doc):

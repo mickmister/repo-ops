@@ -1,5 +1,69 @@
 # Verification record and limits
 
+## Preview comments and successful provider-only preview
+
+The approved [run 49421916247](https://github.com/mickmister/repo-ops/actions/runs/49421916247), job `152124268294`, succeeded at `99e3c8c`.
+It used CLI `3.153.1` and GitHub provider `6.6.0` against the initialized R2 stack.
+The preview proposed exactly two creations: `pulumi:pulumi:Stack` and `pulumi:providers:github`.
+It proposed no GitHub repository resources. No apply ran.
+This establishes provider-only preview, not repository adoption, write permission, lock contention, or recovery.
+
+The comment implementation keeps push-triggered preview and main-push apply.
+The approved job adds `pull-requests: write` to the built-in workflow token for comment requests.
+It passes that token under a different name from the provider's owner PAT.
+The reporter explicitly sanitizes stdout before an API call. See RUNBOOK for supported forms and limits.
+It checks an open same-repository PR by exact source branch and SHA, then rereads the branch and PR before writing.
+The reporter identifies its workflow-bot comment and rejects stale run IDs or attempts.
+No matching PR means no comment. Main apply and skipped preview steps cannot report.
+
+The pinned action fixtures show that successful preview stdout becomes the `output` step output.
+The action sets that output after the command resolves, so failure output is not guaranteed.
+Failure comments report unavailable details honestly. There is no second preview for reporting.
+Static checks enforce diff output, disabled color, suppressed stack outputs, disabled action-native comments, and exact reporting credentials.
+Mocked tests cover redaction, encoded values, HTML, Unicode length limits, stale or closed heads, pagination, comment ownership, and API failures.
+No hosted comment test ran as part of these local checks. It requires approval of the updated branch workflow.
+
+### Reporter transport hardening and final local checks
+
+Raw stdout no longer enters `PREVIEW_OUTPUT` in the runner environment (which could fail Linux's per-string
+exec limit around 128 KiB before Python starts). The workflow uses only
+`${{ toJSON(steps.pulumi.outputs.output || '') }}` as data in a single-quoted heredoc to Python stdin.
+This is JSON serialization, not shell/Python code interpolation. JSON strings escape ASCII newlines,
+so the value cannot supply a standalone heredoc delimiter. Shell expansion is disabled in the heredoc.
+No raw diff artifact, export, plan, or separate output file is created. The runner's generated script is local.
+
+Public, unauthenticated sources inspected for this choice:
+- [GitHub expression reference](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions):
+  `toJSON(value)` returns JSON; empty-string fallback uses the documented `||` operator.
+- [Runner ToJson.cs](https://github.com/actions/runner/blob/main/src/Sdk/DTExpressions2/Expressions2/Sdk/Functions/ToJson.cs):
+  string values use `JsonUtility.ToString(value.Value)`; pretty-print newlines are for collections, not scalar strings.
+
+Local tests exercise the exact workflow shell shape with JSON scalar serialization, including 300,000 ASCII characters,
+newlines matching the delimiter, quotes, backticks, `$()`, `${HOME}`, backslashes, CRLF, and Unicode separators.
+These tests do not execute the hosted runner's expression evaluator. Runner expression/output limits remain applicable
+and could fail before the helper starts. The helper accepts at most 2 Mi JSON characters; larger data yields a fixed
+unavailable diff/counts notice rather than a partial diff. Malformed JSON fails the reporter without publishing raw data.
+
+Redaction supports HTML-escaped known forms. Each sanitization pass scans every original start position with
+lookahead, selects the longest known form at a shared start, and merges overlapping spans before replacement.
+This removes the union of original crossing, chained, and same-position nested matches rather than leaving a
+sensitive suffix/prefix when an earlier match consumes an overlap. Publication-level FakeAPI regressions exercise
+success and failure outcomes with raw, percent/form, JSON, HTML, and padded/unpadded standard/URL-safe base64 overlaps.
+They assert the exact redacted diff and absence of sensitive fragments, not just absence of complete secret values.
+The complete final body plus its HTML-decoded form is still checked after formatting/truncation. Any remaining
+formatting/replacement match withholds details. The fallback notice is checked before API use too; if metadata or
+that notice matches a secret, no API request is made and reporting fails.
+This is not a guarantee for arbitrary encodings, unknown secrets, or nonsecret private inventory.
+
+Final local results in this worktree:
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: **46 tests passed**.
+- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate.py`: pinned provider-schema/native-YAML and workflow checks passed using the existing cache.
+- `.cache/actionlint -shellcheck= .github/workflows/*.yml`: passed, no diagnostics (ShellCheck disabled).
+- `git diff --check`: passed.
+
+Only public source retrieval and local/mocked checks ran. No authenticated API, Pulumi, storage, adoption, invitation,
+or hosted comment operation ran. The earlier provider-only run above is not comment proof.
+
 ## Published pins and upstream semantics
 
 Public unauthenticated retrievals verified during implementation; no PAT used:
@@ -148,7 +212,7 @@ They reject all pushes, PR events, schedules, tags, and malformed dispatch befor
 Workflow mutation tests reject changed triggers, approvals, concurrency, checkout, pins, secrets, and failure bypasses.
 All existing schema, R2, routing, and secretless PR tests remain.
 No native engine smoke was repeated. Local tests mock APIs and CLI operations.
-The separately approved live initialization is recorded above. A successful provider preview remains pending.
+The separately approved initialization and subsequent provider-only preview are recorded above.
 
 ## Branch preview and main apply checks (prior change)
 
@@ -208,7 +272,7 @@ Earlier smoke results remain historical evidence, not new results.
 Live authenticated preview requires an existing R2 stack.
 The owner can use the separate approved initialization workflow described above if the intended stack is absent.
 Those earlier local checks did not establish live preview or bootstrap success.
-The subsequent successful bootstrap is recorded above. Provider preview remains pending.
+The subsequent successful bootstrap and provider-only preview are recorded above.
 
 Review the exact branch workflow and program before approval. Non-main preview
 receives the same admin PAT as main apply. Public logs can show nonsecret private

@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: write
 concurrency:
   group: repo-ops-admin-apply
   cancel-in-progress: false
@@ -40,6 +41,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.REPO_OPS_PAT }}
         run: python3 scripts/preflight.py
       - name: Preview branch or apply main to existing stack
+        id: pulumi
         uses: pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58 # v6
         with:
           command: ${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}
@@ -48,6 +50,9 @@ jobs:
           stack-name: ${{ secrets.PULUMI_STACK }}
           upsert: 'false'
           refresh: 'true'
+          diff: 'true'
+          color: never
+          suppress-outputs: 'true'
           comment-on-pr: 'false'
           comment-on-summary: 'false'
         env:
@@ -60,3 +65,24 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.REPO_OPS_PAT }}
           GITHUB_OWNER: mickmister
           PULUMI_SKIP_UPDATE_CHECK: 'true'
+      - name: Post redacted preview to the current branch PR
+        if: >-
+          !cancelled() && github.ref != 'refs/heads/main' &&
+          (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure')
+        env:
+          GH_COMMENT_TOKEN: ${{ github.token }}
+          PREVIEW_OUTCOME: ${{ steps.pulumi.outcome }}
+          EVENT_DELETED: ${{ toJSON(github.event.deleted) }}
+          REDACT_REPO_OPS_PAT: ${{ secrets.REPO_OPS_PAT }}
+          PULUMI_BACKEND_URL: ${{ secrets.PULUMI_BACKEND_URL }}
+          PULUMI_STACK: ${{ secrets.PULUMI_STACK }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+        # JSON string data cannot contain literal newlines/delimiter lines. The
+        # quoted heredoc disables shell expansion; stdout never enters argv/env.
+        run: |
+          python3 scripts/preview_comment.py <<'REPO_OPS_PREVIEW_JSON'
+          ${{ toJSON(steps.pulumi.outputs.output || '') }}
+          REPO_OPS_PREVIEW_JSON

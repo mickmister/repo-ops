@@ -75,7 +75,7 @@ restore it immediately, and re-run validation. Do not add permanent agent bypass
 ## 2. State backend and exact inputs
 
 **Selected backend: Cloudflare R2, accessed through its S3-compatible API.**
-The owner supplied an HTTPS endpoint, but no live storage test ran.
+The approved bootstrap and provider-only preview succeeded against R2. Lock contention and recovery remain untested.
 Nothing here provisions storage. Confirm the actual account, bucket, and private prefix.
 This implementation supports only the **default global jurisdiction endpoint**.
 If EU/FedRAMP jurisdiction is required, stop: those endpoint variants are rejected
@@ -216,7 +216,7 @@ The script captures CLI output and reports only generic stage diagnostics.
 It receives no `REPO_OPS_PAT` or `AGENT_GITHUB_PAT`.
 No program, preview, refresh, import, update, export, plan, artifact, or state commit runs.
 Do not commit the local stack configuration. There is no enable flag.
-Live initialization succeeded. Provider preview, locking, and recovery verification remain separate checks.
+Live initialization and provider-only preview succeeded. Locking and recovery verification remain separate checks.
 
 Remaining live storage gate (owner only, before approving CI): with actual
 bucket-scoped keys on the trusted workstation, verify login and select/init of a
@@ -229,6 +229,55 @@ Rehearse off-bucket export/import/restore per section 5, retaining evidence
 privately. No local validation here proves those remote behaviors. Bootstrap,
 key setup and these live storage tests remain owner actions, not automatic CI tests.
 The separate initialization workflow performs only the explicitly approved empty stack initialization.
+
+### Preview comments
+
+Keep the preview trigger on branch pushes. The workflow assumes at most one open PR for a branch.
+It finds an open PR by owner and source branch, then checks the source repository and exact head SHA.
+With no matching PR, preview completes without a comment. Opening a PR does not trigger preview.
+Push a new commit or rerun a current push to request a comment after the PR exists.
+
+The reporter uses the built-in `github.token`, named `GH_COMMENT_TOKEN`, with `contents: read` and `pull-requests: write`.
+It does not use the owner PAT to authenticate comment requests.
+The approved job receives the owner PAT as `REDACT_REPO_OPS_PAT` only to match and remove its value from text.
+The reporter stays in the approved job because it needs the protected secret values for redaction.
+Ordinary PR validation remains secretless.
+
+Before publication, the reporter removes known token, R2 credential, passphrase, backend, account, and stack values.
+It also removes the bucket, prefix segments, and endpoint from the backend URL.
+Supported forms are literal values, JSON string escapes, percent encoding, form encoding, and standard or URL-safe base64.
+Base64 forms include padded and unpadded values. Percent escapes include uppercase and lowercase hex digits.
+HTML-escaped versions of these forms are also supported, including existing escaped text in stdout.
+Each sanitization pass finds matches at every original start position and removes the union of overlapping spans
+before replacement, including crossing, chained, and same-position nested matches. No sensitive prefix or suffix
+of those matched spans is retained just because another match starts earlier.
+After control cleanup, escaping, and truncation, the whole body and its HTML-decoded form are checked again.
+Any remaining match introduced by replacement labels, formatting, or metadata withholds the diff rather than risking disclosure.
+These are explicit replacements, not a guarantee for arbitrary encodings or private repository metadata.
+Actions log masking alone does not protect API submissions. Review the public diff exposure before approval.
+
+The comment contains the actual successful preview stdout, result, counts when available, SHA, and run link.
+The action's `output` is stdout, not stderr or a structured resource-change summary.
+It is passed as a JSON string through a single-quoted shell heredoc to Python stdin, never through argv/env.
+JSON escapes literal newlines, so output cannot inject a delimiter line; the quoted heredoc disables shell expansion.
+The generated runner script stays local; there is no raw-output artifact or separate saved diff.
+The reporter reads at most 2 Mi JSON characters before parsing. Larger input receives a fixed unavailable-diff/counts notice,
+not a partial or invented diff. GitHub runner expression/output limits can still fail the step before Python starts.
+Pulumi runs with diff enabled, color disabled, and stack outputs suppressed.
+The pinned action does not guarantee captured stdout after a failed preview.
+In that case, the comment reports failure and unavailable details without rerunning preview.
+The preview failure still fails the job. A reporting failure also fails the job.
+If redaction fails, the reporter posts only a fixed safe notice and fails the job.
+If that notice or its metadata also matches a known secret, it posts nothing and fails.
+It never uploads raw output, plans, state, or attachments.
+
+The reporter bounds the comment below 60,000 UTF-8 bytes and labels truncated text.
+It escapes HTML inside a preformatted block so that diff text cannot insert Markdown or close that block.
+It updates only an identified `github-actions[bot]` comment.
+It compares run IDs and attempts so that an older rerun cannot overwrite a newer result.
+Immediately before publication, it rereads the branch and PR head. It rejects changed or closed PRs.
+These reads are freshness checks, not a branch lock.
+The reporter skips main apply, canceled runs, and a Pulumi step skipped after failed preflight.
 
 ## 3. PAT and creation proof
 

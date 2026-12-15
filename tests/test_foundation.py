@@ -188,6 +188,15 @@ class StaticTests(unittest.TestCase):
             lambda d: d["on"]["push"].update(branches=["*"]),
             lambda d: d["on"].update(workflow_dispatch={"inputs": {"mode": {"default": "up"}}}),
             lambda d: d["jobs"]["apply"]["steps"][1]["env"].update(EVENT_DELETED="false"),
+            lambda d: d["jobs"]["apply"]["steps"][3].update({"if": "always()"}),
+            lambda d: d["jobs"]["apply"]["steps"][3].update({"continue-on-error": "true"}),
+            lambda d: d["jobs"]["apply"]["steps"][3]["env"].update(GH_COMMENT_TOKEN="${{ secrets.REPO_OPS_PAT }}"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["env"].pop("PULUMI_STACK"),
+            lambda d: d["jobs"]["apply"]["steps"][3].update(run="echo $PREVIEW_OUTPUT"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["env"].update(PREVIEW_OUTPUT="${{ steps.pulumi.outputs.output }}"),
+            lambda d: d["jobs"]["apply"]["steps"][3].update(run="python3 scripts/preview_comment.py <<EOF\n${{ steps.pulumi.outputs.output }}\nEOF\n"),
+            lambda d: d["jobs"]["apply"]["steps"][2]["with"].update({"suppress-outputs": "false"}),
+            lambda d: d["permissions"].update({"issues": "write"}),
         ]
         for mutation in mutations:
             doc = copy.deepcopy(original)
@@ -207,10 +216,10 @@ class StaticTests(unittest.TestCase):
                 doc["jobs"]["apply"]["steps"][index][field] = value
                 with self.subTest(index=index, field=field, value=value):
                     rejected(doc)
-        for index, field in ((1, "env"), (2, "env"), (2, "with")):
+        for index, field in ((1, "env"), (2, "env"), (2, "with"), (3, "env")):
             source = original["jobs"]["apply"]["steps"][index][field]
             for key, value in source.items():
-                if "secrets." not in value and key != "GH_READ_TOKEN":
+                if "secrets." not in value and key not in ("GH_READ_TOKEN", "GH_COMMENT_TOKEN"):
                     continue
                 doc = copy.deepcopy(original)
                 doc["jobs"]["apply"]["steps"][index][field][key] = value.replace("secrets.", "vars.").replace("github.token", "secrets.REPO_OPS_PAT")
