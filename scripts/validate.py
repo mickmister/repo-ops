@@ -14,7 +14,10 @@ PULUMI = "pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58"
 
 
 class UniqueLoader(yaml.BaseLoader):
-    pass
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent):
+            raise ValueError("YAML aliases are not supported by the Pulumi YAML runtime")
+        return super().compose_node(parent, index)
 
 
 def mapping(loader, node):

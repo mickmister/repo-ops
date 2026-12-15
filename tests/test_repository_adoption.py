@@ -10,6 +10,14 @@ import validate
 
 
 class RepositoryAdoptionTests(unittest.TestCase):
+    def test_loader_rejects_aliases_before_they_are_resolved(self):
+        document = "first: &settings\n  - hasWiki\nsecond: *settings\n"
+        with self.assertRaisesRegex(ValueError, "YAML aliases are not supported"):
+            validate.yaml.load(document, Loader=validate.UniqueLoader)
+        # Literal '*' inside a scalar is not an alias node.
+        self.assertEqual(validate.yaml.load("pattern: '*'", Loader=validate.UniqueLoader),
+                         {"pattern": "*"})
+
     def setUp(self):
         self.resources = validate.load(ROOT / "Pulumi.yaml")["resources"]
         self.repositories = {

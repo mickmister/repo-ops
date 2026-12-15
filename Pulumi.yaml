@@ -22,7 +22,7 @@ resources:
       protect: true
       import: repo-ops
       # Own only name and the four merge flags; preserve every other pinned input.
-      ignoreChanges: &unmanagedRepositoryInputs
+      ignoreChanges:
         - allowUpdateBranch
         - archiveOnDestroy
         - archived
@@ -64,7 +64,36 @@ resources:
       provider: ${github}
       protect: true
       import: gh-agentic-workflows
-      ignoreChanges: *unmanagedRepositoryInputs
+      ignoreChanges:
+        - allowUpdateBranch
+        - archiveOnDestroy
+        - archived
+        - autoInit
+        - defaultBranch
+        - deleteBranchOnMerge
+        - description
+        - gitignoreTemplate
+        - hasDiscussions
+        - hasDownloads
+        - hasIssues
+        - hasProjects
+        - hasWiki
+        - homepageUrl
+        - ignoreVulnerabilityAlertsDuringRead
+        - isTemplate
+        - licenseTemplate
+        - mergeCommitMessage
+        - mergeCommitTitle
+        - pages
+        - private
+        - securityAndAnalysis
+        - squashMergeCommitMessage
+        - squashMergeCommitTitle
+        - template
+        - topics
+        - visibility
+        - vulnerabilityAlerts
+        - webCommitSignoffRequired
   githubUltimateRepository:
     type: github:index/repository:Repository
     properties:
@@ -77,7 +106,36 @@ resources:
       provider: ${github}
       protect: true
       import: github-ultimate
-      ignoreChanges: *unmanagedRepositoryInputs
+      ignoreChanges:
+        - allowUpdateBranch
+        - archiveOnDestroy
+        - archived
+        - autoInit
+        - defaultBranch
+        - deleteBranchOnMerge
+        - description
+        - gitignoreTemplate
+        - hasDiscussions
+        - hasDownloads
+        - hasIssues
+        - hasProjects
+        - hasWiki
+        - homepageUrl
+        - ignoreVulnerabilityAlertsDuringRead
+        - isTemplate
+        - licenseTemplate
+        - mergeCommitMessage
+        - mergeCommitTitle
+        - pages
+        - private
+        - securityAndAnalysis
+        - squashMergeCommitMessage
+        - squashMergeCommitTitle
+        - template
+        - topics
+        - visibility
+        - vulnerabilityAlerts
+        - webCommitSignoffRequired
   workspaceNuggetsRepository:
     type: github:index/repository:Repository
     properties:
@@ -90,7 +148,36 @@ resources:
       provider: ${github}
       protect: true
       import: workspace-nuggets
-      ignoreChanges: *unmanagedRepositoryInputs
+      ignoreChanges:
+        - allowUpdateBranch
+        - archiveOnDestroy
+        - archived
+        - autoInit
+        - defaultBranch
+        - deleteBranchOnMerge
+        - description
+        - gitignoreTemplate
+        - hasDiscussions
+        - hasDownloads
+        - hasIssues
+        - hasProjects
+        - hasWiki
+        - homepageUrl
+        - ignoreVulnerabilityAlertsDuringRead
+        - isTemplate
+        - licenseTemplate
+        - mergeCommitMessage
+        - mergeCommitTitle
+        - pages
+        - private
+        - securityAndAnalysis
+        - squashMergeCommitMessage
+        - squashMergeCommitTitle
+        - template
+        - topics
+        - visibility
+        - vulnerabilityAlerts
+        - webCommitSignoffRequired
   ghAgenticWorkflowsAgentCollaborator:
     type: github:index/repositoryCollaborator:RepositoryCollaborator
     properties:

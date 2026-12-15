@@ -10,7 +10,7 @@ The [runbook table](../RUNBOOK.md#repository-adoption-stage) records parent-supp
 public API observations; no new local API inventory was taken. All four imports
 use exact short names, explicit `${github}`, `protect: true`, and stable logical
 IDs. Properties contain only `name` and the four merge flags. The other 29 of 34
-pinned schema inputs are explicitly ignored via a native YAML list anchor/alias;
+pinned schema inputs are explicitly ignored with a separate list per repository;
 no default branch, visibility, description, or guessed defaults are declared.
 No repository creation, rename, settings migration, or branch change is intended.
 Singular grants remain non-authoritative and preserve unrelated collaborators.
@@ -43,16 +43,28 @@ intact, rather than restricting arbitrary projects or inventing a generator.
 
 ### Adoption-stage local checks
 
+Hosted run `49479131728` failed before import discovery because the Pulumi YAML
+runtime rejected alias nodes. The shared list aliases were replaced with explicit
+lists. The local loader now rejects aliases before PyYAML resolves them, with a
+regression test that distinguishes aliases from quoted wildcard strings.
+
+A local native check reproduced that failure with the original configuration and
+passed package discovery for the explicit-list configuration using CLI `3.153.1`
+and provider `6.6.0`. It ran `pulumi install --no-dependencies` in a network
+namespace with loopback only, an isolated home, and no inherited credentials.
+Both public archives matched the existing pinned hashes. No backend login,
+Pulumi program, preview, import, update, or GitHub resource operation ran.
+
 - Public pinned schema/actionlint downloads: both checksums passed.
 - `PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate.py`: passed both native YAML
   projects, pinned schema, and unchanged workflow checks.
-- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: **66 passed**,
-  including the three root adoption tests and existing native-adoption feature test.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: **67 passed**,
+  including alias rejection, root adoption checks, and existing native-adoption coverage.
 - `.cache/actionlint -shellcheck= .github/workflows/*.yml`,
   `bash -n scripts/*.sh`, and `git diff --check`: passed.
 
-No live Pulumi, storage, credentials, authenticated API, hosted preview/apply,
-commit, push, or merge was used. The historical root smoke was not run or changed.
+No live storage, credentials, authenticated API, hosted preview/apply, commit,
+push, or merge was used. The historical root smoke was not run or changed.
 Workflow routing, reporting, invitation acceptance, CLI/provider pins, and existing
 grant declarations are unchanged. These checks are not actual adoption evidence.
 

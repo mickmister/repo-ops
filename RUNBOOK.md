@@ -31,7 +31,8 @@ baseline (not a new local observation):
 All four were observed public/nonarchived. Do not declare visibility, description,
 or default branch from these observations. The ownership boundary is `name` plus
 the four merge flags; `ignoreChanges` explicitly covers every other input in the
-pinned 34-input schema (29 ignored), shared with a native YAML list anchor/alias.
+pinned 34-input schema (29 ignored), repeated explicitly for each repository.
+The Pulumi YAML runtime does not support aliases; the local loader rejects them too.
 On import the pinned engine copies old ignored inputs before Check/Diff; on later
 updates the existing `refresh: true` preserves refreshed unrelated values.
 
