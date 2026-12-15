@@ -1,6 +1,6 @@
 name: repo-ops
 runtime: yaml
-description: Explicitly adopted personal repositories; initially provider-only.
+description: Three explicit collaborator grants on existing personal repositories.
 resources:
   github:
     type: pulumi:providers:github
@@ -8,3 +8,30 @@ resources:
       version: 6.6.0
     properties:
       owner: mickmister
+  ghAgenticWorkflowsAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: gh-agentic-workflows
+      username: mickmister-agent
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+  githubUltimateAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: github-ultimate
+      username: mickmister-agent
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+  workspaceNuggetsAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: workspace-nuggets
+      username: mickmister-agent
+      permission: push
+    options:
+      provider: ${github}
+      protect: true

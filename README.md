@@ -7,8 +7,16 @@ Sigstore integration, Pulumi Cloud, or Git-backed state.
 
 ## What runs today
 
-`Pulumi.yaml` registers only a GitHub provider scoped to `mickmister`, pinned to
-**6.6.0**. It does **not** discover, import, create, change, or delete any repository.
+`Pulumi.yaml` registers a GitHub provider scoped to `mickmister`, pinned to
+**6.6.0**, and exactly three singular collaborator grants: `mickmister-agent` with
+`push` on the existing `gh-agentic-workflows`, `github-ultimate`, and
+`workspace-nuggets` repositories. Each grant uses that explicit provider and
+`protect: true`. These are new owner-requested grants, not full repository adoption.
+No repository creation, rename, settings, default-branch, or policy changes are
+expected from this config; no repository, import, protection-policy, or invitation
+acceptance resources are declared. Unrelated collaborators are preserved.
+A preview sends no invitations. A separately owner-approved reviewed main apply
+sends invitations; acceptance by the invitee remains separate and is not wired.
 Every branch push requests approval through the `repo-ops-admin` environment.
 Non-main branches run `pulumi preview --refresh`. Exact `main` runs `pulumi up`
 with refresh, without a separate preview approval. Manual dispatch follows the
@@ -67,7 +75,7 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 
 ## Layout and checks
 
-- `Pulumi.yaml`: inert production foundation.
+- `Pulumi.yaml`: pinned owner provider and three protected, explicit collaborator grants on existing repositories.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
 - `.github/workflows/apply.yml`: owner-approved branch preview or main apply, serialized across one stack.
 - `.github/workflows/initialize-stack.yml`: manual, owner-approved empty stack initialization only.
@@ -95,11 +103,12 @@ other platforms can use their installed PyYAML for local checks. `actionlint`
 1.7.7 is a validation tool, not a workflow action. Shellcheck is disabled because
 it is not required/installed; Python tests cover the runtime guard.
 
-Optional Linux-only native root smoke check: `bash scripts/offline-engine-smoke.sh`.
-It downloads about 99 MB of pinned tools, then previews a temporary local backend
-inside a network namespace with fake credentials. It never runs `up` or contacts
-GitHub/S3. It deliberately supports only the initial provider-only fixture and is
-not part of adoption validation. See `docs/verification.md` for evidence and limits.
+The optional historical fixture smoke (`scripts/offline-engine-smoke.sh`) no longer
+applies to the current root: it intentionally refuses anything other than the
+original provider-only configuration. Do not loosen it or run it against these
+grants. Its historical network-isolated result is not grant validation. Use the
+static checks above and a fresh owner-approved current-commit preview instead.
+See `docs/verification.md` for evidence and limits.
 
 Provision storage and environment controls outside this project before approving a run.
 Nothing here provisions its own R2 bucket, token, GitHub environment, or initial repository protection.
@@ -147,11 +156,20 @@ a separate private inventory is an option for confidential metadata.
 Read the runbook in full before supplying any credential.
 The earlier preview failed at `selectStack`. The subsequent approved bootstrap initialized the configured stack.
 The approved [provider-only preview](https://github.com/mickmister/repo-ops/actions/runs/49421916247) succeeded with exactly two proposed stack/provider creations.
-It proposed no GitHub repository changes. Future previews need fresh owner approval.
+It proposed no GitHub repository changes. The parent also verified successful
+[reporter run 49447173213](https://github.com/mickmister/repo-ops/actions/runs/49447173213)
+at `5f1ff66` and its actual [PR comment](https://github.com/mickmister/repo-ops/pull/3#issuecomment-7721580772).
+That historical **+2 means stack and provider state records, not two repositories**;
+no `up` ran. These new grants have not yet been previewed or applied. If no apply
+has occurred since the successful +2 preview, expect a fresh preview to propose
+**+5: stack + provider + three collaborator grants**. This is an expectation, not
+new hosted counts. Future previews need fresh owner approval.
 Preview can read GitHub resources but must not write them. Backend metadata and lock activity are not GitHub resource changes.
 All Pulumi runs share one non-canceling concurrency group. GitHub can replace
 pending runs, so not every pushed commit necessarily executes. Preflight rejects
 a run whose exact triggering branch no longer points to its immutable SHA.
-Invitation acceptance, production adoption, and production resource policies remain pending. `AGENT_GITHUB_PAT` is only for invitation
-acceptance and is not wired into any workflow. Use native squash auto-merge after
+The three grants await fresh preview and separately approved main apply.
+Full repository adoption and production resource policies remain separately planned.
+Invitation acceptance is still separate; `AGENT_GITHUB_PAT` remains untouched, is
+only for invitation acceptance, and is not wired into any workflow. Use native squash auto-merge after
 required reviews and checks. No workflow merges PRs.

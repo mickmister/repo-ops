@@ -1,6 +1,59 @@
 # Verification record and limits
 
-## Preview comments and successful provider-only preview
+## Current declarations and verification limits
+
+The root now declares the unchanged `mickmister` provider pinned to `6.6.0` plus
+exactly three native `github:index/repositoryCollaborator:RepositoryCollaborator`
+grants: `mickmister-agent`, permission `push`, on the existing short repository
+names `gh-agentic-workflows`, `github-ultimate`, and `workspace-nuggets`. Each has
+explicit provider `${github}` and `protect: true`. Required repository/username
+inputs are strings; personal-account permission is `push` per the pinned schema.
+Singular grants are non-authoritative and preserve unrelated collaborators.
+This is an explicit new grant request, not repository adoption: no Repository,
+import, default-branch, protection-policy, or invitation accepter resources were
+added. No repository creation, rename, or settings changes are expected.
+
+Parent read-only bot observations found all three public/nonarchived, with
+`admin=false` and `push=false`. Defaults remain `vk/46e5-vd-multi-instanc` for the
+first two and `main` for `workspace-nuggets`. No local admin inventory or secret
+probe was performed. These observations do not establish owner PAT capability.
+
+Parent verified historical reporter **SUCCESS** in
+[run 49447173213](https://github.com/mickmister/repo-ops/actions/runs/49447173213)
+at `5f1ff66`, including the actual
+[PR comment](https://github.com/mickmister/repo-ops/pull/3#issuecomment-7721580772).
+Its **+2 denotes stack and provider state records, not two repositories**; no
+`up` ran. This is hosted reporter success for the prior provider-only root, not
+live proof of these new grants. The three grants have not yet been previewed or
+applied. If no apply occurred since the successful +2 preview, expect a fresh
+preview of **+5: stack + provider + three grants**. That is expected behavior, not
+new hosted counts. Parent handles publication and environment approval.
+
+Preview sends no invitations. Reviewed main apply requires separate owner
+approval and sends invitations; invitee acceptance remains separate/not wired.
+`AGENT_GITHUB_PAT` stays untouched. Full repository adoption and policies are
+separately planned. Current validation uses static schema/policy checks and the
+existing tests, followed by a fresh approved current-commit preview. The optional
+historical provider-only fixture smoke intentionally refuses this root; it was
+not loosened or executed against the grants.
+
+### Current local checks
+
+- `bash scripts/fetch-validation.sh`: fresh public pinned schema and actionlint
+  downloads, both checksum checks passed.
+- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate.py`: passed native YAML,
+  pinned provider-schema, and workflow checks with the current grants.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: all **50
+  existing tests passed**. No declaration-mirroring tests or validator changes added.
+- `.cache/actionlint -shellcheck= .github/workflows/*.yml`: passed, no diagnostics;
+  ShellCheck disabled.
+- `bash -n scripts/*.sh` and `git diff --check`: passed.
+
+These are local/static/mocked results only. No live Pulumi, storage, credential
+access, authenticated API, invitation, commit, push, or hosted preview ran here.
+Workflow/reporter code and the historical smoke script remain unchanged.
+
+## Preview comments and successful provider-only preview (historical)
 
 The approved [run 49421916247](https://github.com/mickmister/repo-ops/actions/runs/49421916247), job `152124268294`, succeeded at `99e3c8c`.
 It used CLI `3.153.1` and GitHub provider `6.6.0` against the initialized R2 stack.
@@ -21,7 +74,8 @@ The action sets that output after the command resolves, so failure output is not
 Failure comments report unavailable details honestly. There is no second preview for reporting.
 Static checks enforce diff output, disabled color, suppressed stack outputs, disabled action-native comments, and exact reporting credentials.
 Mocked tests cover redaction, encoded values, HTML, Unicode length limits, stale or closed heads, pagination, comment ownership, and API failures.
-No hosted comment test ran as part of these local checks. It requires approval of the updated branch workflow.
+No hosted comment test ran as part of those local checks. Subsequent parent-verified
+hosted reporter success at `5f1ff66` is recorded above, separately from the new grants.
 
 Parent inspection of actual hosted run **49437202936**, job **152177167312**, found the Pulumi step successful
 with exactly two stack/provider creations proposed, but the reporter failed within 0.05 seconds and posted no comment.
@@ -72,14 +126,16 @@ collisions across all credential inputs. Existing crossing/chained encoded overl
 Fixed safe diagnostics distinguish input/identity/redaction/PR lookup/comments/head/publication without raw errors.
 This is not a guarantee for arbitrary encodings, unknown secrets, or nonsecret private inventory.
 
-Final local results in this worktree:
+Historical reporter-change local results:
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: **50 tests passed**.
 - `PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate.py`: pinned provider-schema/native-YAML and workflow checks passed using freshly downloaded public checksum-verified schema/tool cache.
 - `.cache/actionlint -shellcheck= .github/workflows/*.yml`: passed, no diagnostics (ShellCheck disabled).
 - `git diff --check`: passed.
 
-Only public source retrieval and local/mocked checks ran. No authenticated API, Pulumi, storage, adoption, invitation,
-or hosted comment operation ran. The earlier provider-only run above is not comment proof.
+Only public source retrieval and local/mocked checks ran during that local implementation.
+No authenticated API, Pulumi, storage, adoption, invitation, or hosted comment operation ran locally.
+The earlier provider-only preview alone was not comment proof; the subsequent parent-verified
+actual reporter comment is recorded separately above.
 
 ## Published pins and upstream semantics
 
@@ -381,7 +437,7 @@ Local Python was **3.11.2 with preinstalled PyYAML 6.0**. The CI-specific Python
 3.12/PyYAML 6.0.2 hashed install was not executed on this host. Public metadata hash
 was checked; CI execution remains a deployment gate. Shellcheck was not run.
 
-## Actual offline engine smoke test (revision 3)
+## Actual offline engine smoke test (revision 3, historical provider-only root)
 
 Ran `bash scripts/offline-engine-smoke.sh` successfully on this Linux host. It
 fetches two bounded public release archives (about 87.4 MB CLI + 11.0 MB provider),
@@ -395,7 +451,7 @@ computed and pinned local SHA256:
 An initial SHA256 comparison to the 40-character provider digest failed; recognizing
 and verifying its actual SHA1 format resolved that check (not a hash bypass).
 
-The script copies only the original provider-only `Pulumi.yaml` into a disposable
+At that historical revision, the script copied only the original provider-only `Pulumi.yaml` into a disposable
 temporary directory. It runs CLI **v3.153.1** inside `unshare -Urn` with loopback
 up for engine/plugin RPC, no external interfaces/routes, and `env -i` with isolated
 HOME/PULUMI_HOME, explicit fake GitHub token, and disposable test passphrase.
@@ -408,13 +464,14 @@ passphrase --non-interactive`, and `preview --stack offline --non-interactive`.
 Result: successful native preview of exactly two creations (synthetic stack and
 GitHub provider), no GitHub repository resources. Temporary local state/config is
 removed by the exit trap; archives remain ignored in `.cache/`. No `up` was run.
-This proves root native YAML parsing/runtime/provider registration in preview;
+This proved the historical provider-only root's native YAML parsing/runtime/provider registration in preview;
 it does **not** prove the disposable example, import behavior, remote APIs, S3,
 actual token permissions, environment enforcement, or a live update. The smoke
-script intentionally refuses adopted roots; this restriction is only for the
-isolated smoke fixture, not for normal YAML validation/adoption.
+script intentionally refuses non-original roots, including the current three grants;
+this restriction is only for the isolated smoke fixture, not normal YAML validation.
+It no longer applies to the current root and must not be loosened for these grants.
 
-## Not proven / must not be inferred
+## Original foundation limits (historical; subsequent evidence recorded above)
 
 The pinned CLI/YAML runtime/provider were executed in a **network-isolated local
 preview** as detailed below, not against S3 or GitHub. No authenticated GitHub
@@ -438,3 +495,6 @@ blocked unapproved run; current-branch
 approval/preview and main approval/apply flows; CI tools on hosted runner; safe import/no-change preview
 against real settings. No AWS OIDC or live provisioning is implemented. Never mark
 these gates complete from offline tests or infer remote settings changes from docs.
+This historical list predates the successful bootstrap, provider-only previews,
+and reporter success recorded above; those successes do not prove current grants,
+apply, invitee acceptance, recovery, or unrelated remote settings.

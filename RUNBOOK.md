@@ -1,5 +1,41 @@
 # Operator runbook
 
+## Current scope: three explicit grants on existing repositories
+
+The root declares only the pinned `mickmister` provider (`6.6.0`) and three singular
+`RepositoryCollaborator` resources granting `mickmister-agent` personal-account
+`push` access to `gh-agentic-workflows`, `github-ultimate`, and `workspace-nuggets`.
+Each uses `${github}` explicitly and `protect: true`. This is a new explicit grant
+request, not full repository adoption. Unrelated collaborators remain unmanaged
+and are not revoked. No Repository resources, imports, branch changes, policy
+resources, or invitation accepters are included. No repository creation, rename,
+or settings changes are expected. Preserve existing default branches:
+`vk/46e5-vd-multi-instanc` on the first two and `main` on `workspace-nuggets`.
+
+Read-only bot observations found all three public and nonarchived, with
+`admin=false` and `push=false`. The approved apply will test the owner PAT's grant capability.
+
+The historical successful +2 preview means stack/provider state records, not two
+repositories. Parent verified reporter run
+[49447173213](https://github.com/mickmister/repo-ops/actions/runs/49447173213) at
+`5f1ff66` and its [actual comment](https://github.com/mickmister/repo-ops/pull/3#issuecomment-7721580772);
+no `up` ran. The new grants have not yet been previewed or applied. If no apply has
+occurred since +2, expect a fresh preview of +5 (stack, provider, three grants),
+not a claim of new hosted counts. Stop and review any unexpected repository or
+settings diff. Parent handles publication and environment approval.
+
+Preview sends no invitations. After reviewing the fresh current-commit preview,
+reviewed main apply needs separate owner approval and sends invitations. Invitee
+acceptance remains separate/not wired; leave `AGENT_GITHUB_PAT` untouched.
+Full repository adoption/policies below are separately planned, not prerequisites
+that authorize expanding this grant-only request. Creation/sandbox instructions
+are for that separate scope, not actions required for these three declarations.
+
+Use the existing schema/policy validator, full tests, actionlint, and diff checks,
+then the approved current preview. The optional historical provider-only fixture
+smoke intentionally refuses this root. Do not loosen it or execute it against the
+grants; its historical evidence does not validate current grants.
+
 ## 1. Bootstrap before approval (owner only)
 
 Withhold preview/apply approval until bootstrap is complete.
@@ -53,7 +89,9 @@ This project does not create them.
    Make sure that an unapproved deployment cannot reach secrets.
 5. After bootstrap and credential tests pass, push a non-main branch for authenticated preview.
    Approve that exact run in `repo-ops-admin` after reviewing its source.
-   Make sure that the initial provider-only preview has no GitHub resource changes.
+   The initial provider-only preview already succeeded. For the current grants,
+   verify only the three intended collaborator creations (plus stack/provider if
+   still unapplied), with no repository/settings changes. Preview sends no invitations.
    After review, merge to `main` and approve its real apply separately.
    Do not approve stale queued deployments. Preflight requires the exact triggering branch's current SHA.
 
@@ -432,9 +470,10 @@ A branch can advance just after preflight. This is a point-in-time freshness gua
 not a branch lock. GitHub can replace pending runs, so not every commit executes.
 Keep the freshness guard and re-dispatch the current branch when needed.
 
-Live authenticated preview still requires owner proof and a separately initialized
-R2 stack. Invitation acceptance, production adoption, and production resource
-policies remain pending.
+The configured R2 stack was initialized and historical provider-only previews
+succeeded. The current three grants still require a fresh owner-approved preview
+and separately approved reviewed main apply. Invitation acceptance, full repository
+adoption, and production resource policies remain separate and pending.
 `AGENT_GITHUB_PAT` belongs in the protected environment for invitation acceptance only.
 It is not an owner admin token and no workflow reads it yet.
 No GitHub Apps or Git backend are used.
