@@ -376,8 +376,8 @@ It never uploads raw output, plans, state, or attachments.
 
 The reporter bounds the comment below 60,000 UTF-8 bytes and labels truncated text.
 It escapes HTML inside a preformatted block so that diff text cannot insert Markdown or close that block.
-It updates only an identified `github-actions[bot]` comment.
-It compares run IDs and attempts so that an older rerun cannot overwrite a newer result.
+It posts a new comment for each preview update and keeps earlier comments.
+It compares run IDs and attempts so that an older rerun cannot post after a newer result.
 Immediately before publication, it rereads the branch and PR head. It rejects changed or closed PRs.
 These reads are freshness checks, not a branch lock.
 The reporter skips main apply, canceled runs, and a Pulumi step skipped after failed preflight.

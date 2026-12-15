@@ -60,7 +60,7 @@ With no matching PR, preview runs without a comment. Opening a PR alone does not
 A later push or rerun can add the comment.
 
 The comment includes the result, actual diff, resource counts when available, commit SHA, and run link.
-The reporter updates its identified `github-actions[bot]` comment and rejects older runs that try to overwrite newer results.
+The reporter posts a new comment for each preview update and keeps earlier comments. It rejects older runs when a newer preview comment exists.
 It explicitly redacts known credentials and private backend values before the API call,
 removing the union of overlapping original matches, including crossing and chained spans.
 It suppresses stack outputs and escapes preview text, then checks the final body again for known secrets.

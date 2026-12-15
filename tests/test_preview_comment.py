@@ -189,7 +189,7 @@ class ReportingTests(unittest.TestCase):
                         else:
                             self.assertIn("published", report.publish(env, api))
                         self.assertEqual(len(api.writes()), 1)
-                        self.assertEqual(api.writes()[0][0], "PATCH" if update else "POST")
+                        self.assertEqual(api.writes()[0][0], "POST")
                         body = api.writes()[0][2]["body"]
                         prefix = report.header(env)
                         self.assertTrue(body.startswith(prefix))
@@ -382,13 +382,13 @@ class ReportingTests(unittest.TestCase):
                 self.assertIn("changed or closed", report.publish(env, api))
             self.assertFalse(api.writes())
 
-    def test_updates_only_owned_comment_and_rejects_stale_rerun(self):
+    def test_appends_comment_and_rejects_stale_rerun(self):
         env = environment()
         for old in (comment(122), comment(123, 1)):
             api = FakeAPI(env)
             api.comments = [comment(user="other-bot"), old]
             report.publish(env, api)
-            self.assertEqual(api.writes()[0][0:2], ("PATCH", report.API + "/issues/comments/7"))
+            self.assertEqual(api.writes()[0][0:2], ("POST", report.API + "/issues/42/comments"))
         for newer in (comment(124), comment(123, 2)):
             api = FakeAPI(env)
             api.comments = [newer]

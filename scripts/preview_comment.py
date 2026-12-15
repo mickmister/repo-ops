@@ -250,11 +250,7 @@ def publish(env, api):
         if not current_pr(api("GET", f"{API}/pulls/{number}"), env):
             return "PR changed or closed. No comment posted."
     with stage("publication"):
-        if comments:
-            comment_id = int(max(comments, key=lambda c: int(c["id"]))["id"])
-            api("PATCH", f"{API}/issues/comments/{comment_id}", {"body": body})
-        else:
-            api("POST", f"{API}/issues/{number}/comments", {"body": body})
+        api("POST", f"{API}/issues/{number}/comments", {"body": body})
     if WITHHELD in body:
         raise ValueError("Redaction failed; safe notice posted")
     return "Redacted preview comment published."
