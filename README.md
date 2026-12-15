@@ -8,13 +8,27 @@ Sigstore integration, Pulumi Cloud, or Git-backed state.
 ## What runs today
 
 `Pulumi.yaml` registers a GitHub provider scoped to `mickmister`, pinned to
-**6.6.0**, and exactly three singular collaborator grants: `mickmister-agent` with
-`push` on the existing `gh-agentic-workflows`, `github-ultimate`, and
-`workspace-nuggets` repositories. Each grant uses that explicit provider and
-`protect: true`. These are new owner-requested grants, not full repository adoption.
-No repository creation, rename, settings, default-branch, or policy changes are
-expected from this config; no repository, import, protection-policy, or invitation
-acceptance resources are declared. Unrelated collaborators are preserved.
+**6.6.0**, three unchanged singular collaborator grants (`mickmister-agent` with
+`push` on `gh-agentic-workflows`, `github-ultimate`, and `workspace-nuggets`), and
+four protected native Repository imports: those three repositories plus `repo-ops`.
+This is the **import-only adoption stage**, not enforcement of the final policy.
+The imports match observed merge settings so pinned CLI **3.153.1** can adopt them
+without repository creation, rename, settings changes, or default-branch migration.
+Only `name` and four merge flags are owned; the other 29 pinned Repository inputs
+are explicitly ignored. No protection-policy or invitation acceptance resources
+are declared. Unrelated collaborators and repository settings are preserved.
+
+The requested final policy on **all repositories managed by this repo**, not all
+repositories owned by the GitHub account, is auto-merge enabled and squash only:
+`allowAutoMerge`/`allowSquashMerge: true`, `allowMergeCommit`/`allowRebaseMerge: false`.
+After owner-approved matching import/apply, a separate reviewed change must remove
+`import`, set those final flags, retain logical IDs and the ignore list, and preview
+only intended merge-setting updates before normal approved main apply. See the
+[baseline table and staged procedure](RUNBOOK.md#repository-adoption-stage).
+No current import or final-policy success is claimed. This enables GitHub's
+repository auto-merge capability, not automatic opt-in for every PR; existing
+`gh pr merge --auto --squash` use is separate. Required reviews/checks still apply;
+no bypass or protection changes are included.
 A preview sends no invitations. A successful owner-approved apply is followed in
 that same job by a separate idempotent invitee acceptance pass (not a Pulumi resource).
 It accepts only the three explicit grants above, from `mickmister` to
@@ -78,7 +92,7 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 
 ## Layout and checks
 
-- `Pulumi.yaml`: pinned owner provider and three protected, explicit collaborator grants on existing repositories.
+- `Pulumi.yaml`: pinned owner provider, four narrow import-only repository baselines, and three unchanged protected collaborator grants.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
 - `.github/workflows/apply.yml`: owner-approved main apply plus isolated acceptance; non-main preview plus redacted PR reporting.
 - `scripts/accept_invitations.py`: stdlib-only bounded allowlist acceptance, bot identity and current-head checks.
@@ -177,7 +191,7 @@ Preview can read GitHub resources but must not write them. Backend metadata and 
 All Pulumi runs share one non-canceling concurrency group. GitHub can replace
 pending runs, so not every pushed commit necessarily executes. Preflight rejects
 a run whose exact triggering branch no longer points to its immutable SHA.
-Full repository adoption and production resource policies remain separately planned.
+Narrow repository adoption is staged here; final merge-policy enforcement requires the follow-up after actual imports. Other production resource policies remain separate.
 Acceptance uses only the protected classic `AGENT_GITHUB_PAT` (`repo:invite`),
 verified as `mickmister-agent`; the builtin token reads the exact branch head.
 It receives no owner PAT, backend credentials, or passphrase. Acceptance failure

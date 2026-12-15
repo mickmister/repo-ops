@@ -4,20 +4,64 @@ Every branch push and input-free manual dispatch uses the same owner-approved
 routing: exact `refs/heads/main` applies then accepts invitations after success;
 all other valid branches preview and report a redacted diff to the matching PR.
 
-## Current scope: three explicit grants on existing repositories
+## Current scope: narrow repository adoption and three unchanged grants
 
-The root declares only the pinned `mickmister` provider (`6.6.0`) and three singular
+The root keeps the pinned `mickmister` provider (`6.6.0`) and three singular
 `RepositoryCollaborator` resources granting `mickmister-agent` personal-account
-`push` access to `gh-agentic-workflows`, `github-ultimate`, and `workspace-nuggets`.
-Each uses `${github}` explicitly and `protect: true`. This is a new explicit grant
-request, not full repository adoption. Unrelated collaborators remain unmanaged
-and are not revoked. No Repository resources, imports, branch changes, policy
-resources, or invitation accepters are included. No repository creation, rename,
-or settings changes are expected. Preserve existing default branches:
-`vk/46e5-vd-multi-instanc` on the first two and `main` on `workspace-nuggets`.
+`push` on `gh-agentic-workflows`, `github-ultimate`, and `workspace-nuggets`.
+Their logical IDs, grant strings, and acceptance allowlist are unchanged.
+Four native Repository imports add those repositories plus `repo-ops` itself.
+All resources use `${github}` explicitly and `protect: true`. Unrelated grants
+remain unmanaged and are not revoked. No branch/protection-policy resources or
+invitation accepters are included.
 
-Historical read-only bot observations found all three public and nonarchived,
-with `admin=false` and `push=false`; these are not new post-acceptance observations.
+### Repository adoption stage
+
+This stage imports existing settings only; it must not create repositories or
+change settings/defaults. Parent-supplied public API observations establish this
+baseline (not a new local observation):
+
+| Repository | allowAutoMerge | allowSquashMerge | allowMergeCommit | allowRebaseMerge | Default branch (unmanaged) |
+| --- | --- | --- | --- | --- | --- |
+| repo-ops | true | true | false | false | main |
+| gh-agentic-workflows | false | true | false | false | vk/46e5-vd-multi-instanc |
+| github-ultimate | false | true | false | false | vk/46e5-vd-multi-instanc |
+| workspace-nuggets | false | true | true | true | main |
+
+All four were observed public/nonarchived. Do not declare visibility, description,
+or default branch from these observations. The ownership boundary is `name` plus
+the four merge flags; `ignoreChanges` explicitly covers every other input in the
+pinned 34-input schema (29 ignored), shared with a native YAML list anchor/alias.
+On import the pinned engine copies old ignored inputs before Check/Diff; on later
+updates the existing `refresh: true` preserves refreshed unrelated values.
+
+1. Parent publishes this stage and obtains approval for a current-commit non-main
+   preview. Require exactly the four matching repository imports, unchanged grants,
+   and no repository creation, replacement, rename, settings, or branch changes.
+   **Reject import-mismatch warnings even if preview succeeds.** If settings have
+   drifted, review and update the baseline before retrying. Provider Read may need
+   actual owner permissions; preview establishes that, not local static tests.
+2. After review, use the normal separately approved main apply to adopt state.
+   Verify all four imports succeeded before proceeding. `repo-ops` already matches
+   the desired settings externally, but still needs state adoption.
+3. Only after successful adoption, parent owns a separate reviewed follow-up:
+   remove all four `import` options; keep logical IDs, provider, protection, names,
+   and ignore list stable; set **all four** repositories to `allowAutoMerge: true`,
+   `allowSquashMerge: true`, `allowMergeCommit: false`, `allowRebaseMerge: false`.
+   Preview only intended merge-setting updates (repo-ops should be unchanged),
+   then use normal owner-approved main apply. Do not close the policy goal until
+   actual imports and this follow-up apply are verified.
+
+CLI **3.153.1** requires matching declarative import inputs; it does not perform
+import-and-update in one step. See the pinned source evidence in
+[docs/verification.md](docs/verification.md#pinned-import-semantics).
+The temporary false auto-merge flags above enable adoption, not the final policy.
+Scope is **all repositories managed by this repo**, not all account-owned repos.
+Future enrollment requires reviewed configuration additions; grant coverage tests
+prevent adding a managed grant without a corresponding repository declaration.
+Repository capability does not automatically opt every PR into auto-merge:
+`gh pr merge --auto --squash` is separate. Existing reviews/checks remain required;
+no policy bypass, protection, CODEOWNERS, or template changes are included.
 
 The historical successful +2 preview means stack/provider state records, not two
 repositories. Parent verified reporter run
@@ -38,9 +82,8 @@ Preview sends no invitations and never receives the bot PAT. Only successful
 approved main apply is followed by separate invitee acceptance in the same job.
 Acceptance is not a Pulumi resource. See the retry procedure below; this change
 does not expand the three grants.
-Full repository adoption/policies below are separately planned, not prerequisites
-that authorize expanding this grant-only request. Creation/sandbox instructions
-are for that separate scope, not actions required for these three declarations.
+Broader adoption/policies and the creation/sandbox instructions below remain
+separate scope, not actions required for these narrow repository imports.
 
 Use the existing schema/policy validator, full tests, actionlint, and diff checks,
 then the approved current preview. The optional historical provider-only fixture
@@ -100,9 +143,9 @@ This project does not create them.
    Make sure that an unapproved deployment cannot reach secrets.
 5. After bootstrap and credential tests pass, push a non-main branch for authenticated preview.
    Approve that exact run in `repo-ops-admin` after reviewing its source.
-   The initial provider-only preview already succeeded. For the current grants,
-   verify only the three intended collaborator creations (plus stack/provider if
-   still unapplied), with no repository/settings changes. Preview sends no invitations.
+   The initial provider-only preview already succeeded. For the current adoption,
+   follow the matching-import checks above; the three existing grants should remain
+   unchanged. Preview sends no invitations.
    After review, merge to `main` and approve its real apply separately.
    Do not approve stale queued deployments. Preflight requires the exact triggering branch's current SHA.
 

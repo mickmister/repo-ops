@@ -1,6 +1,6 @@
 name: repo-ops
 runtime: yaml
-description: Three explicit collaborator grants on existing personal repositories.
+description: Narrow repository settings adoption and three explicit collaborator grants.
 resources:
   github:
     type: pulumi:providers:github
@@ -8,6 +8,89 @@ resources:
       version: 6.6.0
     properties:
       owner: mickmister
+  # Import-only baseline: match observed settings before the follow-up policy update.
+  repoOpsRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: repo-ops
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+      import: repo-ops
+      # Own only name and the four merge flags; preserve every other pinned input.
+      ignoreChanges: &unmanagedRepositoryInputs
+        - allowUpdateBranch
+        - archiveOnDestroy
+        - archived
+        - autoInit
+        - defaultBranch
+        - deleteBranchOnMerge
+        - description
+        - gitignoreTemplate
+        - hasDiscussions
+        - hasDownloads
+        - hasIssues
+        - hasProjects
+        - hasWiki
+        - homepageUrl
+        - ignoreVulnerabilityAlertsDuringRead
+        - isTemplate
+        - licenseTemplate
+        - mergeCommitMessage
+        - mergeCommitTitle
+        - pages
+        - private
+        - securityAndAnalysis
+        - squashMergeCommitMessage
+        - squashMergeCommitTitle
+        - template
+        - topics
+        - visibility
+        - vulnerabilityAlerts
+        - webCommitSignoffRequired
+  ghAgenticWorkflowsRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: gh-agentic-workflows
+      allowAutoMerge: false
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+      import: gh-agentic-workflows
+      ignoreChanges: *unmanagedRepositoryInputs
+  githubUltimateRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: github-ultimate
+      allowAutoMerge: false
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+      import: github-ultimate
+      ignoreChanges: *unmanagedRepositoryInputs
+  workspaceNuggetsRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: workspace-nuggets
+      allowAutoMerge: false
+      allowSquashMerge: true
+      allowMergeCommit: true
+      allowRebaseMerge: true
+    options:
+      provider: ${github}
+      protect: true
+      import: workspace-nuggets
+      ignoreChanges: *unmanagedRepositoryInputs
   ghAgenticWorkflowsAgentCollaborator:
     type: github:index/repositoryCollaborator:RepositoryCollaborator
     properties:

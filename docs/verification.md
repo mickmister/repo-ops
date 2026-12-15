@@ -2,16 +2,63 @@
 
 ## Current declarations and verification limits
 
-The root now declares the unchanged `mickmister` provider pinned to `6.6.0` plus
-exactly three native `github:index/repositoryCollaborator:RepositoryCollaborator`
-grants: `mickmister-agent`, permission `push`, on the existing short repository
-names `gh-agentic-workflows`, `github-ultimate`, and `workspace-nuggets`. Each has
-explicit provider `${github}` and `protect: true`. Required repository/username
-inputs are strings; personal-account permission is `push` per the pinned schema.
-Singular grants are non-authoritative and preserve unrelated collaborators.
-This is an explicit new grant request, not repository adoption: no Repository,
-import, default-branch, protection-policy, or invitation accepter resources were
-added. No repository creation, rename, or settings changes are expected.
+The root now adds four native `github:index/repository:Repository` imports to the
+unchanged `mickmister` provider (`6.6.0`) and three collaborator grants. Scope is
+those managed grant targets plus `repo-ops`, not all GitHub-account-owned repos.
+This is a matching import-only baseline, not final merge-policy enforcement.
+The [runbook table](../RUNBOOK.md#repository-adoption-stage) records parent-supplied
+public API observations; no new local API inventory was taken. All four imports
+use exact short names, explicit `${github}`, `protect: true`, and stable logical
+IDs. Properties contain only `name` and the four merge flags. The other 29 of 34
+pinned schema inputs are explicitly ignored via a native YAML list anchor/alias;
+no default branch, visibility, description, or guessed defaults are declared.
+No repository creation, rename, settings migration, or branch change is intended.
+Singular grants remain non-authoritative and preserve unrelated collaborators.
+
+### Pinned import semantics
+
+Actual public CLI source, not latest import documentation:
+https://github.com/pulumi/pulumi/blob/v3.153.1/pkg/resource/deploy/step.go#L1415-L1464
+(`ImportStep.Apply`). The parent retrieved the exact public source, inspected here.
+It calls `processIgnoreChanges(s.new.Inputs, s.old.Inputs, s.ignoreChanges)` before
+provider `Check` (with `Olds: s.old.Inputs`) and `diffResource`. A nonempty diff
+warns **"importing this resource will fail"** in preview and errors on actual apply.
+Thus preview success with that warning is not approval evidence. Newer docs that
+say import-and-update do not establish behavior for pinned CLI **3.153.1**.
+
+Matching baseline imports must be owner-previewed and applied first. Only after
+state adoption should a separate reviewed change remove `import` and set all
+four repositories to auto/squash true, merge/rebase false, retaining stable IDs
+and the ignore boundary. Existing refresh-enabled updates preserve unrelated
+imported settings. Provider Read permission and actual import success still need
+approved live evidence. No import or final-policy proof is claimed here; parent
+owns publication, approval, and follow-up tracking. Capability does not opt every
+PR into auto-merge or bypass existing required reviews/checks.
+
+The root-specific tests compare repository coverage with collaborator targets plus
+self, verify exact import IDs/baselines/ownership, and compare every ignored name
+against the pinned schema complement. Schema input-set changes require review.
+These test-only checks leave the general validator's valid native adoption feature
+intact, rather than restricting arbitrary projects or inventing a generator.
+
+### Adoption-stage local checks
+
+- Public pinned schema/actionlint downloads: both checksums passed.
+- `PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate.py`: passed both native YAML
+  projects, pinned schema, and unchanged workflow checks.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: **66 passed**,
+  including the three root adoption tests and existing native-adoption feature test.
+- `.cache/actionlint -shellcheck= .github/workflows/*.yml`,
+  `bash -n scripts/*.sh`, and `git diff --check`: passed.
+
+No live Pulumi, storage, credentials, authenticated API, hosted preview/apply,
+commit, push, or merge was used. The historical root smoke was not run or changed.
+Workflow routing, reporting, invitation acceptance, CLI/provider pins, and existing
+grant declarations are unchanged. These checks are not actual adoption evidence.
+
+## Earlier grant-stage evidence (historical)
+
+The following records predate the four repository imports.
 
 Parent read-only bot observations found all three public/nonarchived, with
 `admin=false` and `push=false`. Defaults remain `vk/46e5-vd-multi-instanc` for the
@@ -51,7 +98,7 @@ Current validation uses static schema/policy checks and mocked tests. The option
 historical provider-only fixture smoke intentionally refuses this root; it was
 not loosened or executed against the grants.
 
-### Current local checks
+### Earlier grant-stage local checks (historical)
 
 - `bash scripts/fetch-validation.sh`: fresh public pinned schema and actionlint
   downloads, both checksum checks passed.
