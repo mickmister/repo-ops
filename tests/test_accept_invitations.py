@@ -236,42 +236,29 @@ class StaticAcceptanceTests(unittest.TestCase):
         self.assertTrue(all(r["username"] == invites.BOT and r["permission"] == "push" for r in grants))
 
     def test_workflow_mutations(self):
-        for filename, checker, jobname, index in (
-            ("apply.yml", validate.workflow, "apply", 4),
-            ("accept-invitations.yml", validate.acceptance_workflow, "accept", 1),
-        ):
-            original = validate.load(ROOT / ".github/workflows" / filename)
-            checker(original)
-            mutations = [
-                lambda d: d["jobs"][jobname]["steps"][index].update({"if": "always()"}),
-                lambda d: d["jobs"][jobname]["steps"][index].update({"if": "failure()"}),
-                lambda d: d["jobs"][jobname]["steps"][index].update({"continue-on-error": "true"}),
-                lambda d: d["jobs"][jobname].update(env={"GITHUB_TOKEN": "owner"}),
-                lambda d: d.update(env={"PULUMI_BACKEND_URL": "storage"}),
-                lambda d: d["jobs"][jobname]["steps"].append({"run": "pulumi up"}),
-            ]
-            for key in ("REPO_OPS_PAT", "GITHUB_TOKEN", "PULUMI_BACKEND_URL", "AWS_SECRET_ACCESS_KEY", "PULUMI_CONFIG_PASSPHRASE"):
-                mutations.append(lambda d, key=key: d["jobs"][jobname]["steps"][index]["env"].update({key: "forbidden"}))
-            for key in original["jobs"][jobname]["steps"][index]["env"]:
-                mutations.append(lambda d, key=key: d["jobs"][jobname]["steps"][index]["env"].update({key: "wrong"}))
-            if jobname == "apply":
-                mutations.append(lambda d: d["jobs"][jobname]["steps"][index].pop("if"))
-            else:
-                mutations.extend([
-                    lambda d: d["on"].update(push={"branches": ["**"]}),
-                    lambda d: d["on"].update(workflow_dispatch={"inputs": {"repo": {}}}),
-                    lambda d: d["jobs"][jobname].update(environment="other"),
-                    lambda d: d["jobs"][jobname].update({"if": "true"}),
-                    lambda d: d["concurrency"].update(group="other"),
-                    lambda d: d["concurrency"].update({"cancel-in-progress": "true"}),
-                    lambda d: d["jobs"][jobname]["steps"][0]["with"].update({"persist-credentials": "true"}),
-                    lambda d: d["jobs"][jobname]["steps"][index].update(uses=validate.PULUMI),
-                ])
-            for mutation in mutations:
-                doc = copy.deepcopy(original)
-                mutation(doc)
-                with self.subTest(filename=filename, mutation=mutation), self.assertRaises(ValueError):
-                    checker(doc)
+        original = validate.load(ROOT / ".github/workflows/apply.yml")
+        validate.workflow(original)
+        mutations = [
+            lambda d: d["jobs"]["apply"]["steps"][4].update({"if": "always()"}),
+            lambda d: d["jobs"]["apply"]["steps"][4].update({"if": "failure()"}),
+            # A successful preview must never run acceptance or receive the bot PAT.
+            lambda d: d["jobs"]["apply"]["steps"][4].update({
+                "if": "${{ success() && steps.pulumi.outcome == 'success' }}"}),
+            lambda d: d["jobs"]["apply"]["steps"][4].pop("if"),
+            lambda d: d["jobs"]["apply"]["steps"][4].update({"continue-on-error": "true"}),
+            lambda d: d["jobs"]["apply"].update(env={"GITHUB_TOKEN": "owner"}),
+            lambda d: d.update(env={"PULUMI_BACKEND_URL": "storage"}),
+            lambda d: d["jobs"]["apply"]["steps"].append({"run": "pulumi up"}),
+        ]
+        for key in ("REPO_OPS_PAT", "GITHUB_TOKEN", "PULUMI_BACKEND_URL", "AWS_SECRET_ACCESS_KEY", "PULUMI_CONFIG_PASSPHRASE"):
+            mutations.append(lambda d, key=key: d["jobs"]["apply"]["steps"][4]["env"].update({key: "forbidden"}))
+        for key in original["jobs"]["apply"]["steps"][4]["env"]:
+            mutations.append(lambda d, key=key: d["jobs"]["apply"]["steps"][4]["env"].update({key: "wrong"}))
+        for mutation in mutations:
+            doc = copy.deepcopy(original)
+            mutation(doc)
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                validate.workflow(doc)
 
 
 if __name__ == "__main__":

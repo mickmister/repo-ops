@@ -27,15 +27,15 @@ class GuardTests(unittest.TestCase):
 
     def test_current_and_manual(self):
         for event in ("push", "workflow_dispatch"):
-            for branch in ("main", "feature/nested", "café/新#100%", "topic;$x"):
+            for branch in ("main", "main/child", "Main", "feature/nested", "café/新#100%", "topic;$x"):
                 env = dict(self.env, GITHUB_EVENT_NAME=event, GITHUB_REF="refs/heads/" + branch,
                            EVENT_DELETED="false" if event == "push" else "null",
-                            PULUMI_COMMAND="up")
+                           PULUMI_COMMAND="up" if branch == "main" else "preview")
                 with self.subTest(event=event, branch=branch):
                     preflight.check_head(env, lambda url: self.head(env))
 
     def test_exact_branch_encoding(self):
-        env = dict(self.env, GITHUB_REF="refs/heads/topic/新#100%", PULUMI_COMMAND="up")
+        env = dict(self.env, GITHUB_REF="refs/heads/topic/新#100%", PULUMI_COMMAND="preview")
         urls = []
         preflight.check_head(env, lambda url: urls.append(url) or self.head(env))
         self.assertEqual(urls, ["https://api.github.com/repos/mickmister/repo-ops/git/ref/heads/topic/%E6%96%B0%23100%25"])
@@ -45,8 +45,8 @@ class GuardTests(unittest.TestCase):
                     "refs/heads/a.lock", "refs/heads/a b", "refs/heads/a//b", "refs/heads/a@{b"):
             with self.subTest(ref=ref), self.assertRaises(ValueError):
                 preflight.check_inputs(dict(self.env, GITHUB_REF=ref))
-        for ref, command in (("main", "preview"), ("feature", "preview"), ("main/child", "preview"),
-                             ("Main", "preview"), ("feature", "destroy"), ("feature", "preview --refresh")):
+        for ref, command in (("main", "preview"), ("feature", "up"), ("main/child", "up"),
+                             ("Main", "up"), ("feature", "destroy"), ("feature", "preview --refresh")):
             with self.subTest(ref=ref, command=command), self.assertRaises(ValueError):
                 preflight.check_inputs(dict(self.env, GITHUB_REF="refs/heads/" + ref, PULUMI_COMMAND=command))
         for deleted in ("true", "null", "", "False"):
@@ -118,7 +118,7 @@ class GuardTests(unittest.TestCase):
         from urllib.error import HTTPError
         for branch in ("main", "feature/nested"):
             env = dict(self.env, GITHUB_REF="refs/heads/" + branch,
-                       PULUMI_COMMAND="up")
+                       PULUMI_COMMAND="up" if branch == "main" else "preview")
             for response in ({}, [], {"ref": env["GITHUB_REF"]},
                              dict(self.head(env), ref="refs/heads/other"),
                              {"ref": env["GITHUB_REF"], "object": {"type": "commit", "sha": "b" * 40}},
@@ -136,7 +136,7 @@ class GuardTests(unittest.TestCase):
         from urllib.error import HTTPError
         import contextlib
         import io
-        env = dict(self.env, GITHUB_REF="refs/heads/topic/新#100%", PULUMI_COMMAND="up")
+        env = dict(self.env, GITHUB_REF="refs/heads/topic/新#100%", PULUMI_COMMAND="preview")
         response = MagicMock()
         response.__enter__.return_value.read.return_value = json.dumps(self.head(env)).encode()
         with patch.dict(preflight.os.environ, env, clear=True), contextlib.redirect_stdout(io.StringIO()):
@@ -232,7 +232,7 @@ class StaticTests(unittest.TestCase):
             doc["jobs"]["apply"]["if"] = guard.replace(fragment, "true" if not fragment.endswith(" ") else "")
             with self.subTest(removed_guard=fragment):
                 rejected(doc)
-        for command in ("preview", "${{ inputs.mode }}",
+        for command in ("up", "preview", "${{ inputs.mode }}",
                         "${{ github.ref_name == 'main' && 'up' || 'preview' }}"):
             for index, field, key in ((1, "env", "PULUMI_COMMAND"), (2, "with", "command")):
                 doc = copy.deepcopy(original)

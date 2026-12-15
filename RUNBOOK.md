@@ -1,8 +1,8 @@
 # Operator runbook
 
-Temporary operation: every branch push and manual dispatch runs an owner-approved
-`pulumi up --refresh`. Preview reporting is disabled. The preview/main routing
-described below is suspended until the owner requests the next trigger change.
+Every branch push and input-free manual dispatch uses the same owner-approved
+routing: exact `refs/heads/main` applies then accepts invitations after success;
+all other valid branches preview and report a redacted diff to the matching PR.
 
 ## Current scope: three explicit grants on existing repositories
 
@@ -26,15 +26,18 @@ repositories. Parent verified reporter run
 no `up` ran in that preview. Parent subsequently verified successful Apply
 [49454416483](https://github.com/mickmister/repo-ops/actions/runs/49454416483)
 at `f281e9e`, including step states; no detailed provider log is asserted here.
-The next approved apply ideally is a no-op with pending invitations, not a promise
-until the live provider result. Stop and review unexpected changes.
-Parent handles publication and environment approval. No new hosted apply or
-acceptance has been performed for this implementation.
+Parent subsequently verified **SUCCESS** in
+[run 49465396296](https://github.com/mickmister/repo-ops/actions/runs/49465396296)
+at `190d2ee`: provider logs showed `Resources: 5 unchanged`; acceptance reported
+`matched=3 accepted=3`. Parent bot API checks now show `push=true`, `admin=false`
+on all three. This is prior-run evidence, not a new cleanup run.
+Stop and review unexpected changes. Parent handles publication and environment
+approval. No new hosted apply or acceptance has been performed here.
 
-Preview sends no invitations. During the current every-commit apply operation,
-a successful approved apply is automatically followed by separate invitee acceptance
-in the same approved job. Acceptance is not a Pulumi resource. See the retry
-procedure below; this change does not expand the three grants.
+Preview sends no invitations and never receives the bot PAT. Only successful
+approved main apply is followed by separate invitee acceptance in the same job.
+Acceptance is not a Pulumi resource. See the retry procedure below; this change
+does not expand the three grants.
 Full repository adoption/policies below are separately planned, not prerequisites
 that authorize expanding this grant-only request. Creation/sandbox instructions
 are for that separate scope, not actions required for these three declarations.
@@ -105,8 +108,10 @@ This project does not create them.
 
 The job guard rejects wrong repositories, tags, unsupported events, and deleted
 pushes before environment jobs. Checkout uses the immutable event SHA without
-persisted credentials. Preflight permits `up` on valid branch refs during every-branch apply operation.
-Manual dispatch has no command input. Apply requires preflight success. Missing credentials fail closed after approval.
+persisted credentials. Preflight requires `up` only on exact `refs/heads/main`
+and `preview` on every other valid branch ref. Manual dispatch has no command
+input and follows identical routing. Apply/preview requires preflight success.
+Missing credentials fail closed after approval.
 No credentials enter summaries or artifacts.
 
 GitHub cannot self-approve a PR authored by the same user. The intended flow is an
@@ -333,24 +338,23 @@ Immediately before publication, it rereads the branch and PR head. It rejects ch
 These reads are freshness checks, not a branch lock.
 The reporter skips main apply, canceled runs, and a Pulumi step skipped after failed preflight.
 
-### Invitation acceptance and independent retry
+### Invitation acceptance and central retry
 
-After successful apply only, the same approved job runs `scripts/accept_invitations.py`.
-A failed preflight or apply skips acceptance. The disabled preview reporter remains
-disabled. Acceptance failures fail the step/run without rolling back a successful
-apply. Read the Apply and invitation acceptance stage results independently;
+Only after successful main apply, the same approved job runs `scripts/accept_invitations.py`.
+A failed preflight/apply or any non-main preview skips acceptance and does not
+expose the bot PAT at runtime. Acceptance failures fail the step/run without
+rolling back successful apply. Read apply and acceptance stage results independently;
 partial acceptance is possible if a later invitation fails.
 
-For retry without another Pulumi operation, dispatch **Accept invitations** on a
-reviewed current branch and approve it separately in `repo-ops-admin`. No inputs,
-owner credentials, Pulumi action/program, storage, or passphrase enter that job.
-It shares non-canceling `repo-ops-admin-apply` concurrency with apply/initialization.
-GitHub requires `.github/workflows/accept-invitations.yml` on the default branch
-before UI manual dispatch is available. Do not add a temporary push trigger to
-work around this. The automatic post-apply path can run from a pushed branch
-before merge. Manual timeout is 10 minutes; the combined apply job remains 30.
+For retry, rerun the central main job and approve it again in `repo-ops-admin`
+after reviewing its current source. A no-op apply can precede an idempotent
+no-pending-invitations pass. There is no separate acceptance workflow or manual
+acceptance procedure. The combined job remains bounded to 30 minutes and shares
+non-canceling concurrency with preview/initialization. Acceptance receives only
+its step-scoped bot PAT and builtin read token, never owner/storage credentials
+or the passphrase.
 
-Both paths recheck repository/event/ref identity and exact current branch head
+The acceptance script rechecks repository/event/ref identity and exact current branch head
 using only the builtin read token, not storage/owner preflight. These are
 point-in-time checks, not a branch lock. The bot token authenticates `GET /user`
 (expected `mickmister-agent`, ID `369155458`) and invitation endpoints only.
@@ -367,8 +371,9 @@ a full final page fails closed. URLs are fixed to `api.github.com`, API version
 `2022-11-28`; body hrefs/Link URLs are not followed and redirects are disabled.
 Only PATCH 204 counts as accepted (no JSON decoding). Auth/list/PATCH failures
 are real failures, not empty lists. A 404 disappearance race deliberately fails
-closed, with no automatic retries or claim of acceptance. Re-dispatch the current
-branch after review; already-accepted invitations are absent and become a no-op.
+closed, with no automatic retries or claim of acceptance. Rerun the central main
+job after review and renewed approval; already-accepted invitations are absent
+and become a no-op.
 Safe logs contain fixed stages and counts, not tokens, response bodies or private
 invitation inventory. No manual acceptance was performed during implementation.
 Official endpoint/scope reference:

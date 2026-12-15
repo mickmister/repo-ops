@@ -81,7 +81,8 @@ def check_storage(env):
 
 def check_inputs(env):
     check_identity(env)
-    if env.get("PULUMI_COMMAND") != "up":
+    expected = "up" if env["GITHUB_REF"] == "refs/heads/main" else "preview"
+    if env.get("PULUMI_COMMAND") != expected:
         raise ValueError("Rejected branch/command combination")
     check_storage(env)
     require(env, "GITHUB_TOKEN")

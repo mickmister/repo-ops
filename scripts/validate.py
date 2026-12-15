@@ -103,8 +103,8 @@ def workflow(doc):
     need(job["environment"] == "repo-ops-admin", "Missing environment")
     guard = " ".join(job["if"].split())
     need(guard == "github.repository == 'mickmister/repo-ops' && github.repository_owner == 'mickmister' && startsWith(github.ref, 'refs/heads/') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.deleted == false))", "Job guard changed")
-    routing = "up"
-    need(job["name"] == "Apply", "Clear operation display")
+    routing = "${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}"
+    need(job["name"] == "${{ github.ref == 'refs/heads/main' && 'Apply main' || 'Preview branch' }}", "Clear operation display")
     need(job["timeout-minutes"] == "30", "Bounded timeout")
     steps = job["steps"]
     need(set(doc) == {"name", "on", "permissions", "concurrency", "jobs"}, "Unexpected workflow field")
@@ -113,8 +113,8 @@ def workflow(doc):
     need(len(steps) == 5, "Unexpected privileged steps")
     checkout, preflight, action, report, acceptance = steps
     need(acceptance == dict(acceptance_step("Accept approved bot invitations after successful apply"),
-         **{"if": "${{ success() && steps.pulumi.outcome == 'success' }}"}),
-         "Exact success-dependent isolated acceptance required")
+         **{"if": "${{ success() && github.ref == 'refs/heads/main' && steps.pulumi.outcome == 'success' }}"}),
+         "Exact main-only success-dependent isolated acceptance required")
     need(checkout == {"uses": CHECKOUT, "with": {"ref": "${{ github.sha }}", "persist-credentials": "false"}}, "Checkout safety")
     # No conditions or continue-on-error: implicit success() blocks the action on failure.
     need(set(preflight) == {"name", "env", "run"}, "Unexpected preflight field")
@@ -142,7 +142,7 @@ def workflow(doc):
         EVENT_DELETED="${{ toJSON(github.event.deleted) }}",
         REDACT_REPO_OPS_PAT="${{ secrets.REPO_OPS_PAT }}", PULUMI_STACK="${{ secrets.PULUMI_STACK }}")
     need(set(report) == {"name", "if", "env", "run"}, "Unexpected reporting field")
-    need(report["if"] == "false", "Preview reporting disabled during all-branch applies")
+    need(report["if"] == "${{ !cancelled() && github.ref != 'refs/heads/main' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure') }}", "Exact nonmain preview reporting guard required")
     report_run = ("python3 scripts/preview_comment.py <<'REPO_OPS_PREVIEW_JSON'\n"
                   "${{ toJSON(steps.pulumi.outputs.output || '') }}\nREPO_OPS_PREVIEW_JSON\n")
     need(report["env"] == report_env and report["run"] == report_run, "Exact isolated JSON-stdin reporting wiring required")
@@ -154,29 +154,6 @@ def acceptance_step(name):
         "GH_READ_TOKEN": "${{ github.token }}",
         "EVENT_DELETED": "${{ toJSON(github.event.deleted) }}",
     }, "run": "python3 scripts/accept_invitations.py"}
-
-
-def acceptance_workflow(doc):
-    expected = {
-        "name": "Accept invitations", "on": {"workflow_dispatch": ""},
-        "permissions": {"contents": "read"},
-        "concurrency": {"group": "repo-ops-admin-apply", "cancel-in-progress": "false"},
-        "jobs": {"accept": {
-            "name": "Accept approved bot invitations only",
-            "if": ("github.repository == 'mickmister/repo-ops' && "
-                   "github.repository_owner == 'mickmister' && "
-                   "startsWith(github.ref, 'refs/heads/') && "
-                   "github.event_name == 'workflow_dispatch'"),
-            "environment": "repo-ops-admin", "runs-on": "ubuntu-24.04",
-            "timeout-minutes": "10", "steps": [
-                {"uses": CHECKOUT, "with": {"ref": "${{ github.sha }}", "persist-credentials": "false"}},
-                acceptance_step("Accept approved bot invitations only"),
-            ],
-        }},
-    }
-    actual = copy.deepcopy(doc)
-    actual["jobs"]["accept"]["if"] = " ".join(actual["jobs"]["accept"]["if"].split())
-    need(actual == expected, "Unsafe acceptance-only workflow")
 
 
 def bootstrap_workflow(doc):
@@ -226,7 +203,6 @@ def main():
     project(load(ROOT / "examples/disposable/Pulumi.yaml"), schema)
     workflow(load(ROOT / ".github/workflows/apply.yml"))
     bootstrap_workflow(load(ROOT / ".github/workflows/initialize-stack.yml"))
-    acceptance_workflow(load(ROOT / ".github/workflows/accept-invitations.yml"))
     print("Bounded native-YAML/provider-schema and workflow checks passed.")
 
 
