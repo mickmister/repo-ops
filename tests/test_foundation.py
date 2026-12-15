@@ -27,10 +27,10 @@ class GuardTests(unittest.TestCase):
 
     def test_current_and_manual(self):
         for event in ("push", "workflow_dispatch"):
-            for branch in ("main", "main/child", "Main", "feature/nested", "café/新#100%", "topic;$x"):
+            for branch in ("main", "repo-ops-r2-agent", "repo-ops-r2-agent/child", "main/child", "Main", "feature/nested", "café/新#100%", "topic;$x"):
                 env = dict(self.env, GITHUB_EVENT_NAME=event, GITHUB_REF="refs/heads/" + branch,
                            EVENT_DELETED="false" if event == "push" else "null",
-                           PULUMI_COMMAND="up" if branch == "main" else "preview")
+                           PULUMI_COMMAND="up" if branch in ("main", "repo-ops-r2-agent") else "preview")
                 with self.subTest(event=event, branch=branch):
                     preflight.check_head(env, lambda url: self.head(env))
 
@@ -46,6 +46,7 @@ class GuardTests(unittest.TestCase):
             with self.subTest(ref=ref), self.assertRaises(ValueError):
                 preflight.check_inputs(dict(self.env, GITHUB_REF=ref))
         for ref, command in (("main", "preview"), ("feature", "up"), ("main/child", "up"),
+                              ("repo-ops-r2-agent", "preview"), ("repo-ops-r2-agent/child", "up"),
                              ("Main", "up"), ("feature", "destroy"), ("feature", "preview --refresh")):
             with self.subTest(ref=ref, command=command), self.assertRaises(ValueError):
                 preflight.check_inputs(dict(self.env, GITHUB_REF="refs/heads/" + ref, PULUMI_COMMAND=command))
@@ -116,9 +117,9 @@ class GuardTests(unittest.TestCase):
 
     def test_stale_or_failed_read(self):
         from urllib.error import HTTPError
-        for branch in ("main", "feature/nested"):
+        for branch in ("main", "repo-ops-r2-agent", "feature/nested"):
             env = dict(self.env, GITHUB_REF="refs/heads/" + branch,
-                       PULUMI_COMMAND="up" if branch == "main" else "preview")
+                       PULUMI_COMMAND="up" if branch in ("main", "repo-ops-r2-agent") else "preview")
             for response in ({}, [], {"ref": env["GITHUB_REF"]},
                              dict(self.head(env), ref="refs/heads/other"),
                              {"ref": env["GITHUB_REF"], "object": {"type": "commit", "sha": "b" * 40}},

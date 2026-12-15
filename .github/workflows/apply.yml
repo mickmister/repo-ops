@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   apply:
-    name: ${{ github.ref == 'refs/heads/main' && 'Apply main' || 'Preview branch' }}
+    # Temporary adoption apply on PR #3. Restore main-only routing before merge.
+    name: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/repo-ops-r2-agent') && 'Apply branch' || 'Preview branch' }}
     if: >-
       github.repository == 'mickmister/repo-ops' &&
       github.repository_owner == 'mickmister' &&
@@ -28,7 +29,7 @@ jobs:
           persist-credentials: false
       - name: Recheck branch, command, current head and required inputs after approval
         env:
-          PULUMI_COMMAND: ${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}
+          PULUMI_COMMAND: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/repo-ops-r2-agent') && 'up' || 'preview' }}
           EVENT_DELETED: ${{ toJSON(github.event.deleted) }}
           GH_READ_TOKEN: ${{ github.token }}
           PULUMI_BACKEND_URL: ${{ secrets.PULUMI_BACKEND_URL }}
@@ -40,11 +41,11 @@ jobs:
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
           GITHUB_TOKEN: ${{ secrets.REPO_OPS_PAT }}
         run: python3 scripts/preflight.py
-      - name: Preview branch or apply main to existing stack
+      - name: Preview branch or apply approved adoption branch to existing stack
         id: pulumi
         uses: pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58 # v6
         with:
-          command: ${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}
+          command: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/repo-ops-r2-agent') && 'up' || 'preview' }}
           pulumi-version: 3.153.1
           cloud-url: ${{ secrets.PULUMI_BACKEND_URL }}
           stack-name: ${{ secrets.PULUMI_STACK }}
@@ -66,7 +67,7 @@ jobs:
           GITHUB_OWNER: mickmister
           PULUMI_SKIP_UPDATE_CHECK: 'true'
       - name: Post redacted preview to the current branch PR
-        if: ${{ !cancelled() && github.ref != 'refs/heads/main' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure') }}
+        if: ${{ !cancelled() && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/repo-ops-r2-agent' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure') }}
         env:
           GH_COMMENT_TOKEN: ${{ github.token }}
           PREVIEW_OUTCOME: ${{ steps.pulumi.outcome }}

@@ -21,9 +21,9 @@ are declared. Unrelated collaborators and repository settings are preserved.
 The requested final policy on **all repositories managed by this repo**, not all
 repositories owned by the GitHub account, is auto-merge enabled and squash only:
 `allowAutoMerge`/`allowSquashMerge: true`, `allowMergeCommit`/`allowRebaseMerge: false`.
-After owner-approved matching import/apply, a separate reviewed change must remove
-`import`, set those final flags, retain logical IDs and the ignore list, and preview
-only intended merge-setting updates before normal approved main apply. See the
+After the approved branch import apply, the final update to this PR must remove
+`import`, set those final flags, retain logical IDs and the ignore lists, and restore
+main-only applies. That branch update previews the policy before the approved main apply. See the
 [baseline table and staged procedure](RUNBOOK.md#repository-adoption-stage).
 No current import or final-policy success is claimed. This enables GitHub's
 repository auto-merge capability, not automatic opt-in for every PR; existing
@@ -35,9 +35,13 @@ It accepts only the three explicit grants above, from `mickmister` to
 `mickmister-agent`, with API permission `write` (Pulumi `push`).
 Every branch push requests approval through the `repo-ops-admin` environment.
 Exact `refs/heads/main` runs `pulumi up --refresh`, then invitation acceptance
-only after successful apply. Every other valid branch runs `pulumi preview --refresh`
+only after successful apply. Temporarily, exact `refs/heads/repo-ops-r2-agent` also
+runs `pulumi up --refresh` to import the baseline before PR #3 merges. This branch
+apply skips invitation acceptance and preview comments. Every other valid branch runs `pulumi preview --refresh`
 and posts a redacted PR comment when a matching PR exists. Input-free manual dispatch
 uses the same branch routing. Tags and deleted pushes cannot run.
+Before merging PR #3, restore main-only routing in the workflow, preflight,
+preview reporter, validator, and tests together with the final merge-policy settings.
 All configurable inputs use protected environment secrets, not GitHub variables.
 There is no enable switch. Missing inputs fail preflight after approval.
 
@@ -94,7 +98,7 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 
 - `Pulumi.yaml`: pinned owner provider, four narrow import-only repository baselines, and three unchanged protected collaborator grants.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
-- `.github/workflows/apply.yml`: owner-approved main apply plus isolated acceptance; non-main preview plus redacted PR reporting.
+- `.github/workflows/apply.yml`: owner-approved main apply plus isolated acceptance, temporary PR #3 adoption apply, and previews with redacted PR reporting on other branches.
 - `scripts/accept_invitations.py`: stdlib-only bounded allowlist acceptance, bot identity and current-head checks.
 - `.github/workflows/initialize-stack.yml`: manual, owner-approved empty stack initialization only.
 - `scripts/bootstrap.py`: shared input/current-head guards, exact CLI version, login, and fixed stack initialization.

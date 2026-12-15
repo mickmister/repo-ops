@@ -416,6 +416,7 @@ class ReportingTests(unittest.TestCase):
     def test_main_wrong_event_and_skipped_action_rejected(self):
         env = environment()
         for key, value in (("GITHUB_REF", "refs/heads/main"), ("PREVIEW_OUTCOME", "skipped"),
+                           ("GITHUB_REF", "refs/heads/repo-ops-r2-agent"),
                            ("GITHUB_EVENT_NAME", "pull_request_target"), ("EVENT_DELETED", "true")):
             candidate = dict(env, **{key: value})
             api = FakeAPI(candidate)

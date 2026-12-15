@@ -217,7 +217,7 @@ def publish(env, api):
     with stage("identity"):
         identity = dict(env, GH_READ_TOKEN=env.get("GH_COMMENT_TOKEN", ""))
         preflight.check_identity(identity)
-        if env["GITHUB_REF"] == "refs/heads/main":
+        if env["GITHUB_REF"] in preflight.APPLY_REFS:
             raise ValueError("Not a preview")
         header(env)  # Validate run identity/outcome before rendering.
     with stage("redaction"):

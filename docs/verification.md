@@ -26,8 +26,11 @@ warns **"importing this resource will fail"** in preview and errors on actual ap
 Thus preview success with that warning is not approval evidence. Newer docs that
 say import-and-update do not establish behavior for pinned CLI **3.153.1**.
 
-Matching baseline imports must be owner-previewed and applied first. Only after
-state adoption should a separate reviewed change remove `import` and set all
+Matching baseline imports must be owner-previewed and applied first. The temporary
+route applies exact branch `repo-ops-r2-agent` with owner approval before PR #3 merges.
+Other non-main branches still preview. Branch applies skip invitation acceptance and
+preview comments. Only after state adoption must the final update in the same PR
+restore main-only routing, remove `import`, and set all
 four repositories to auto/squash true, merge/rebase false, retaining stable IDs
 and the ignore boundary. Existing refresh-enabled updates preserve unrelated
 imported settings. Provider Read permission and actual import success still need
@@ -94,7 +97,7 @@ Parent bot API checks now show `push=true`, `admin=false` on all three repositor
 These are actual prior-run results, not a new run for this cleanup. Parent handles
 publication and protected approval; no new hosted apply or acceptance ran here.
 
-The centralized workflow now routes exact `refs/heads/main` to apply then
+Before the temporary adoption route, the centralized workflow routed exact `refs/heads/main` to apply then
 success-only acceptance in the same job; every other valid branch previews and
 reports a redacted PR comment. Input-free dispatch follows identical routing.
 Preview sends no invitations and never receives the bot PAT. Retry is a newly
