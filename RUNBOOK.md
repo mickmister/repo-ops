@@ -16,21 +16,25 @@ resources, or invitation accepters are included. No repository creation, rename,
 or settings changes are expected. Preserve existing default branches:
 `vk/46e5-vd-multi-instanc` on the first two and `main` on `workspace-nuggets`.
 
-Read-only bot observations found all three public and nonarchived, with
-`admin=false` and `push=false`. The approved apply will test the owner PAT's grant capability.
+Historical read-only bot observations found all three public and nonarchived,
+with `admin=false` and `push=false`; these are not new post-acceptance observations.
 
 The historical successful +2 preview means stack/provider state records, not two
 repositories. Parent verified reporter run
 [49447173213](https://github.com/mickmister/repo-ops/actions/runs/49447173213) at
 `5f1ff66` and its [actual comment](https://github.com/mickmister/repo-ops/pull/3#issuecomment-7721580772);
-no `up` ran. The new grants have not yet been previewed or applied. If no apply has
-occurred since +2, expect a fresh preview of +5 (stack, provider, three grants),
-not a claim of new hosted counts. Stop and review any unexpected repository or
-settings diff. Parent handles publication and environment approval.
+no `up` ran in that preview. Parent subsequently verified successful Apply
+[49454416483](https://github.com/mickmister/repo-ops/actions/runs/49454416483)
+at `f281e9e`, including step states; no detailed provider log is asserted here.
+The next approved apply ideally is a no-op with pending invitations, not a promise
+until the live provider result. Stop and review unexpected changes.
+Parent handles publication and environment approval. No new hosted apply or
+acceptance has been performed for this implementation.
 
-Preview sends no invitations. After reviewing the fresh current-commit preview,
-reviewed main apply needs separate owner approval and sends invitations. Invitee
-acceptance remains separate/not wired; leave `AGENT_GITHUB_PAT` untouched.
+Preview sends no invitations. During the current every-commit apply operation,
+a successful approved apply is automatically followed by separate invitee acceptance
+in the same approved job. Acceptance is not a Pulumi resource. See the retry
+procedure below; this change does not expand the three grants.
 Full repository adoption/policies below are separately planned, not prerequisites
 that authorize expanding this grant-only request. Creation/sandbox instructions
 are for that separate scope, not actions required for these three declarations.
@@ -101,9 +105,8 @@ This project does not create them.
 
 The job guard rejects wrong repositories, tags, unsupported events, and deleted
 pushes before environment jobs. Checkout uses the immutable event SHA without
-persisted credentials. Preflight binds `up` to exact `refs/heads/main` and `preview`
-to valid non-main branch refs. Manual dispatch has no command input.
-Both modes require preflight success. Missing credentials fail closed after approval.
+persisted credentials. Preflight permits `up` on valid branch refs during every-branch apply operation.
+Manual dispatch has no command input. Apply requires preflight success. Missing credentials fail closed after approval.
 No credentials enter summaries or artifacts.
 
 GitHub cannot self-approve a PR authored by the same user. The intended flow is an
@@ -185,7 +188,7 @@ Configure these names exactly:
 | Environment secret | `STATE_SECRET_ACCESS_KEY` | corresponding secret |
 | Environment secret | `PULUMI_CONFIG_PASSPHRASE` | nonempty high-entropy encryption passphrase; escrow offline |
 | Environment secret | `REPO_OPS_PAT` | dedicated expiring owner admin fine-grained PAT |
-| Environment secret | `AGENT_GITHUB_PAT` | invitation acceptance only, classic PAT with `repo:invite`; not wired yet |
+| Environment secret | `AGENT_GITHUB_PAT` | invitation acceptance only, existing bot classic PAT with `repo:invite`; no new scopes |
 
 Existing secret names are retained: `STATE_ACCESS_KEY_ID` maps to runtime
 `AWS_ACCESS_KEY_ID`; `STATE_SECRET_ACCESS_KEY` maps to `AWS_SECRET_ACCESS_KEY`.
@@ -329,6 +332,47 @@ It compares run IDs and attempts so that an older rerun cannot overwrite a newer
 Immediately before publication, it rereads the branch and PR head. It rejects changed or closed PRs.
 These reads are freshness checks, not a branch lock.
 The reporter skips main apply, canceled runs, and a Pulumi step skipped after failed preflight.
+
+### Invitation acceptance and independent retry
+
+After successful apply only, the same approved job runs `scripts/accept_invitations.py`.
+A failed preflight or apply skips acceptance. The disabled preview reporter remains
+disabled. Acceptance failures fail the step/run without rolling back a successful
+apply. Read the Apply and invitation acceptance stage results independently;
+partial acceptance is possible if a later invitation fails.
+
+For retry without another Pulumi operation, dispatch **Accept invitations** on a
+reviewed current branch and approve it separately in `repo-ops-admin`. No inputs,
+owner credentials, Pulumi action/program, storage, or passphrase enter that job.
+It shares non-canceling `repo-ops-admin-apply` concurrency with apply/initialization.
+GitHub requires `.github/workflows/accept-invitations.yml` on the default branch
+before UI manual dispatch is available. Do not add a temporary push trigger to
+work around this. The automatic post-apply path can run from a pushed branch
+before merge. Manual timeout is 10 minutes; the combined apply job remains 30.
+
+Both paths recheck repository/event/ref identity and exact current branch head
+using only the builtin read token, not storage/owner preflight. These are
+point-in-time checks, not a branch lock. The bot token authenticates `GET /user`
+(expected `mickmister-agent`, ID `369155458`) and invitation endpoints only.
+The explicit allowlist is `mickmister/{gh-agentic-workflows,github-ultimate,workspace-nuggets}`.
+Acceptance requires matching repository owner, inviter `mickmister`, invitee
+`mickmister-agent`, API permission `write` (not Pulumi `push`),
+and a positive numeric invitation ID. Null/malformed identities are never accepted.
+The open-invitations endpoint can omit `expired`. Absence or false is eligible;
+true or malformed expiry values are rejected.
+Other invitations are untouched; no inventory is published or auto-enrolled.
+
+Listing is bounded to 10 pages of 100, fetched completely before mutation;
+a full final page fails closed. URLs are fixed to `api.github.com`, API version
+`2022-11-28`; body hrefs/Link URLs are not followed and redirects are disabled.
+Only PATCH 204 counts as accepted (no JSON decoding). Auth/list/PATCH failures
+are real failures, not empty lists. A 404 disappearance race deliberately fails
+closed, with no automatic retries or claim of acceptance. Re-dispatch the current
+branch after review; already-accepted invitations are absent and become a no-op.
+Safe logs contain fixed stages and counts, not tokens, response bodies or private
+invitation inventory. No manual acceptance was performed during implementation.
+Official endpoint/scope reference:
+https://docs.github.com/en/rest/collaborators/invitations?apiVersion=2022-11-28
 
 ## 3. PAT and creation proof
 
@@ -475,12 +519,8 @@ not a branch lock. GitHub can replace pending runs, so not every commit executes
 Keep the freshness guard and re-dispatch the current branch when needed.
 
 The configured R2 stack was initialized and historical provider-only previews
-succeeded. The current three grants still require a fresh owner-approved preview
-and separately approved reviewed main apply. Invitation acceptance, full repository
-adoption, and production resource policies remain separate and pending.
-`AGENT_GITHUB_PAT` belongs in the protected environment for invitation acceptance only.
-It is not an owner admin token and no workflow reads it yet.
-No GitHub Apps or Git backend are used.
+and the parent-verified apply above succeeded. Full repository adoption and
+production resource policies remain separate. No GitHub Apps or Git backend are used.
 
 On failure, withhold further approvals. Inspect safe logs and real remote state privately. A timeout can leave partial changes or a lock. Check no runner or
 local Pulumi update is still active before considering lock recovery. **No automatic

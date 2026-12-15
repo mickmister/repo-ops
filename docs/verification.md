@@ -24,16 +24,23 @@ at `5f1ff66`, including the actual
 [PR comment](https://github.com/mickmister/repo-ops/pull/3#issuecomment-7721580772).
 Its **+2 denotes stack and provider state records, not two repositories**; no
 `up` ran. This is hosted reporter success for the prior provider-only root, not
-live proof of these new grants. The three grants have not yet been previewed or
-applied. If no apply occurred since the successful +2 preview, expect a fresh
-preview of **+5: stack + provider + three grants**. That is expected behavior, not
-new hosted counts. Parent handles publication and environment approval.
+live proof of these new grants. Parent subsequently verified Apply **SUCCESS**
+in [run 49454416483](https://github.com/mickmister/repo-ops/actions/runs/49454416483)
+at `f281e9e`, including step states. No detailed provider log is asserted here.
+The next approved apply ideally is a no-op with pending invitations, but this is
+not established until the live provider result. Parent handles publication and
+protected approval; no new hosted apply or acceptance was performed here.
 
-Preview sends no invitations. Reviewed main apply requires separate owner
-approval and sends invitations; invitee acceptance remains separate/not wired.
-`AGENT_GITHUB_PAT` stays untouched. Full repository adoption and policies are
-separately planned. Current validation uses static schema/policy checks and the
-existing tests, followed by a fresh approved current-commit preview. The optional
+Preview sends no invitations. Current every-branch approved apply now has a
+separate success-only acceptance pass and a manual-only protected retry workflow.
+Both use the same stdlib script, explicit three-repository allowlist, verified bot
+classic `repo:invite` token and builtin current-head read token; no owner/storage
+credentials enter acceptance. See RUNBOOK for filtering, bounded pagination,
+fail-closed 404 retry, independent stage results, and default-branch dispatch
+availability. Full repository adoption and policies remain separately planned.
+GitHub's open-invitations list can omit the optional `expired` field. The pass
+accepts eligible entries when it is absent or false, and rejects true or malformed values.
+Current validation uses static schema/policy checks and mocked tests. The optional
 historical provider-only fixture smoke intentionally refuses this root; it was
 not loosened or executed against the grants.
 
@@ -43,15 +50,17 @@ not loosened or executed against the grants.
   downloads, both checksum checks passed.
 - `PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate.py`: passed native YAML,
   pinned provider-schema, and workflow checks with the current grants.
-- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: all **50
-  existing tests passed**. No declaration-mirroring tests or validator changes added.
+- `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v`: all **63
+  tests passed**, including acceptance, idempotence, token isolation, optional expiry,
+  API failures, and workflow mutation tests.
 - `.cache/actionlint -shellcheck= .github/workflows/*.yml`: passed, no diagnostics;
   ShellCheck disabled.
 - `bash -n scripts/*.sh` and `git diff --check`: passed.
 
 These are local/static/mocked results only. No live Pulumi, storage, credential
 access, authenticated API, invitation, commit, push, or hosted preview ran here.
-Workflow/reporter code and the historical smoke script remain unchanged.
+The apply workflow and validator now include acceptance; reporter code and the
+historical smoke script remain unchanged.
 
 ## Preview comments and successful provider-only preview (historical)
 
@@ -350,8 +359,8 @@ The subsequent successful bootstrap and provider-only preview are recorded above
 Review the exact branch workflow and program before approval. Non-main preview
 receives the same admin PAT as main apply. Public logs can show nonsecret private
 metadata. Keep the public inventory approval described in README and RUNBOOK.
-Invitation acceptance, production adoption, and production resource policies
-remain pending. `AGENT_GITHUB_PAT` is not wired into any workflow.
+Production adoption and production resource policies remain pending. Invitation
+acceptance is now wired as documented above; live acceptance remains unverified.
 Native squash auto-merge remains the merge path. No workflow merges PRs.
 
 ## R2 compatibility evidence (prior adaptation)

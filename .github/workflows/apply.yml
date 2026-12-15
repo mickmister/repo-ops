@@ -85,3 +85,10 @@ jobs:
           python3 scripts/preview_comment.py <<'REPO_OPS_PREVIEW_JSON'
           ${{ toJSON(steps.pulumi.outputs.output || '') }}
           REPO_OPS_PREVIEW_JSON
+      - name: Accept approved bot invitations after successful apply
+        if: ${{ success() && steps.pulumi.outcome == 'success' }}
+        env:
+          AGENT_GITHUB_PAT: ${{ secrets.AGENT_GITHUB_PAT }}
+          GH_READ_TOKEN: ${{ github.token }}
+          EVENT_DELETED: ${{ toJSON(github.event.deleted) }}
+        run: python3 scripts/accept_invitations.py

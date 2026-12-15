@@ -15,8 +15,10 @@ Sigstore integration, Pulumi Cloud, or Git-backed state.
 No repository creation, rename, settings, default-branch, or policy changes are
 expected from this config; no repository, import, protection-policy, or invitation
 acceptance resources are declared. Unrelated collaborators are preserved.
-A preview sends no invitations. A separately owner-approved reviewed main apply
-sends invitations; acceptance by the invitee remains separate and is not wired.
+A preview sends no invitations. A successful owner-approved apply is followed in
+that same job by a separate idempotent invitee acceptance pass (not a Pulumi resource).
+It accepts only the three explicit grants above, from `mickmister` to
+`mickmister-agent`, with API permission `write` (Pulumi `push`).
 Every branch push requests approval through the `repo-ops-admin` environment.
 Temporarily, every branch push runs `pulumi up --refresh` after owner approval.
 Manual dispatch also runs apply. Preview comments are disabled during this period.
@@ -77,7 +79,9 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 
 - `Pulumi.yaml`: pinned owner provider and three protected, explicit collaborator grants on existing repositories.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
-- `.github/workflows/apply.yml`: owner-approved branch preview or main apply, serialized across one stack.
+- `.github/workflows/apply.yml`: owner-approved every-branch apply, then isolated invitation acceptance.
+- `.github/workflows/accept-invitations.yml`: manual-only, protected acceptance retry without Pulumi/storage.
+- `scripts/accept_invitations.py`: stdlib-only bounded allowlist acceptance, bot identity and current-head checks.
 - `.github/workflows/initialize-stack.yml`: manual, owner-approved empty stack initialization only.
 - `scripts/bootstrap.py`: shared input/current-head guards, exact CLI version, login, and fixed stack initialization.
 - `scripts/preflight.py`: post-approval identity, input, branch/command, and current-branch checks.
@@ -160,16 +164,24 @@ It proposed no GitHub repository changes. The parent also verified successful
 [reporter run 49447173213](https://github.com/mickmister/repo-ops/actions/runs/49447173213)
 at `5f1ff66` and its actual [PR comment](https://github.com/mickmister/repo-ops/pull/3#issuecomment-7721580772).
 That historical **+2 means stack and provider state records, not two repositories**;
-no `up` ran. These new grants have not yet been previewed or applied. If no apply
-has occurred since the successful +2 preview, expect a fresh preview to propose
-**+5: stack + provider + three collaborator grants**. This is an expectation, not
-new hosted counts. Future previews need fresh owner approval.
+no `up` ran in those historical previews. The parent verified successful Apply
+[49454416483](https://github.com/mickmister/repo-ops/actions/runs/49454416483)
+at `f281e9e`, including successful step states; no detailed provider-log evidence
+is asserted here. The next approved apply ideally is a no-op with pending
+invitations, but only a live provider result can establish that. No new hosted
+apply or acceptance has been run for this implementation.
 Preview can read GitHub resources but must not write them. Backend metadata and lock activity are not GitHub resource changes.
 All Pulumi runs share one non-canceling concurrency group. GitHub can replace
 pending runs, so not every pushed commit necessarily executes. Preflight rejects
 a run whose exact triggering branch no longer points to its immutable SHA.
-The three grants await fresh preview and separately approved main apply.
 Full repository adoption and production resource policies remain separately planned.
-Invitation acceptance is still separate; `AGENT_GITHUB_PAT` remains untouched, is
-only for invitation acceptance, and is not wired into any workflow. Use native squash auto-merge after
-required reviews and checks. No workflow merges PRs.
+Acceptance uses only the protected classic `AGENT_GITHUB_PAT` (`repo:invite`),
+verified as `mickmister-agent`; the builtin token reads the exact branch head.
+It receives no owner PAT, backend credentials, or passphrase. Acceptance failure
+fails its step/run but never undoes successful apply; failed apply/preflight skips
+acceptance. Retry via the separately approved manual `Accept invitations` workflow,
+which uses the same script, protected environment and non-canceling concurrency.
+GitHub requires that workflow on the default branch before UI dispatch is available;
+the automatic post-apply path works on a pushed branch before merge. No temporary
+push trigger is added to the manual workflow. See the runbook for retry limits.
+Use native squash auto-merge after required reviews and checks. No workflow merges PRs.
