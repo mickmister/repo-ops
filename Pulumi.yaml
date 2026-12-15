@@ -1,6 +1,6 @@
 name: repo-ops
 runtime: yaml
-description: Explicitly adopted personal repositories; initially provider-only.
+description: Auto-merge and squash-only policy with three explicit collaborator grants.
 resources:
   github:
     type: pulumi:providers:github
@@ -8,3 +8,196 @@ resources:
       version: 6.6.0
     properties:
       owner: mickmister
+  # Baseline imports completed before this merge-policy update.
+  repoOpsRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: repo-ops
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+      # Own only name and the four merge flags; preserve every other pinned input.
+      ignoreChanges:
+        - allowUpdateBranch
+        - archiveOnDestroy
+        - archived
+        - autoInit
+        - defaultBranch
+        - deleteBranchOnMerge
+        - description
+        - gitignoreTemplate
+        - hasDiscussions
+        - hasDownloads
+        - hasIssues
+        - hasProjects
+        - hasWiki
+        - homepageUrl
+        - ignoreVulnerabilityAlertsDuringRead
+        - isTemplate
+        - licenseTemplate
+        - mergeCommitMessage
+        - mergeCommitTitle
+        - pages
+        - private
+        - securityAndAnalysis
+        - squashMergeCommitMessage
+        - squashMergeCommitTitle
+        - template
+        - topics
+        - visibility
+        - vulnerabilityAlerts
+        - webCommitSignoffRequired
+  ghAgenticWorkflowsRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: gh-agentic-workflows
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+      ignoreChanges:
+        - allowUpdateBranch
+        - archiveOnDestroy
+        - archived
+        - autoInit
+        - defaultBranch
+        - deleteBranchOnMerge
+        - description
+        - gitignoreTemplate
+        - hasDiscussions
+        - hasDownloads
+        - hasIssues
+        - hasProjects
+        - hasWiki
+        - homepageUrl
+        - ignoreVulnerabilityAlertsDuringRead
+        - isTemplate
+        - licenseTemplate
+        - mergeCommitMessage
+        - mergeCommitTitle
+        - pages
+        - private
+        - securityAndAnalysis
+        - squashMergeCommitMessage
+        - squashMergeCommitTitle
+        - template
+        - topics
+        - visibility
+        - vulnerabilityAlerts
+        - webCommitSignoffRequired
+  githubUltimateRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: github-ultimate
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+      ignoreChanges:
+        - allowUpdateBranch
+        - archiveOnDestroy
+        - archived
+        - autoInit
+        - defaultBranch
+        - deleteBranchOnMerge
+        - description
+        - gitignoreTemplate
+        - hasDiscussions
+        - hasDownloads
+        - hasIssues
+        - hasProjects
+        - hasWiki
+        - homepageUrl
+        - ignoreVulnerabilityAlertsDuringRead
+        - isTemplate
+        - licenseTemplate
+        - mergeCommitMessage
+        - mergeCommitTitle
+        - pages
+        - private
+        - securityAndAnalysis
+        - squashMergeCommitMessage
+        - squashMergeCommitTitle
+        - template
+        - topics
+        - visibility
+        - vulnerabilityAlerts
+        - webCommitSignoffRequired
+  workspaceNuggetsRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: workspace-nuggets
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+      ignoreChanges:
+        - allowUpdateBranch
+        - archiveOnDestroy
+        - archived
+        - autoInit
+        - defaultBranch
+        - deleteBranchOnMerge
+        - description
+        - gitignoreTemplate
+        - hasDiscussions
+        - hasDownloads
+        - hasIssues
+        - hasProjects
+        - hasWiki
+        - homepageUrl
+        - ignoreVulnerabilityAlertsDuringRead
+        - isTemplate
+        - licenseTemplate
+        - mergeCommitMessage
+        - mergeCommitTitle
+        - pages
+        - private
+        - securityAndAnalysis
+        - squashMergeCommitMessage
+        - squashMergeCommitTitle
+        - template
+        - topics
+        - visibility
+        - vulnerabilityAlerts
+        - webCommitSignoffRequired
+  ghAgenticWorkflowsAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: gh-agentic-workflows
+      username: mickmister-agent
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+  githubUltimateAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: github-ultimate
+      username: mickmister-agent
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+  workspaceNuggetsAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: workspace-nuggets
+      username: mickmister-agent
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
