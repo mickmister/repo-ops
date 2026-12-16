@@ -66,7 +66,13 @@ class PortabilityTests(unittest.TestCase):
             "type": deployment.COLLABORATOR,
             "properties": {"repository": "${newRepo.name}", "username": "${agentLogin}", "permission": "push"},
             "options": {"provider": "${github}", "protect": "true"}}
+        doc["resources"]["accessOnlyGrant"] = {
+            "type": deployment.COLLABORATOR,
+            "properties": {"repository": "existing-project", "username": "${agentLogin}", "permission": "push"},
+            "options": {"provider": "${github}", "protect": "true"}}
         config = deployment.parse(doc)
+        self.assertNotIn("existing-project", config.repositories.values())
+        self.assertIn(config.owner + "/existing-project", config.grants)
         env = environment()
         env.update(GITHUB_REPOSITORY=config.full_repository, GITHUB_REPOSITORY_OWNER=config.owner,
                    GITHUB_REF=config.apply_ref, GH_READ_TOKEN="read", PULUMI_COMMAND="up")
@@ -82,10 +88,18 @@ class PortabilityTests(unittest.TestCase):
             invitation = dict(id=12, repository={"full_name": config.owner + "/new-project", "owner": {"login": config.owner}},
                               inviter={"login": config.owner}, invitee={"login": config.bot}, permissions="write")
             self.assertTrue(accept_invitations.approved(invitation))
+            access_only = copy.deepcopy(invitation)
+            access_only["repository"]["full_name"] = config.owner + "/existing-project"
+            self.assertTrue(accept_invitations.approved(access_only))
+            access_only["permissions"] = "admin"
+            self.assertFalse(accept_invitations.approved(access_only))
         del doc["resources"]["newGrant"]
         del doc["resources"]["newRepo"]
+        del doc["resources"]["accessOnlyGrant"]
         with patch.object(deployment, "current", return_value=deployment.parse(doc)):
             self.assertFalse(accept_invitations.approved(invitation))
+            access_only["permissions"] = "write"
+            self.assertFalse(accept_invitations.approved(access_only))
         doc["resources"] = {k: r for k, r in doc["resources"].items() if r["type"] != deployment.COLLABORATOR}
         del doc["variables"]["agentLogin"]
         del doc["variables"]["agentId"]

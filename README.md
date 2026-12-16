@@ -68,6 +68,12 @@ No Python, workflow, test or documentation edit is required for enrollment or
 removal. The acceptance allowlist is derived from current declared grants, not all
 repositories. Removing a grant immediately removes invitation eligibility; actual
 protected-resource deletion still needs deliberate Pulumi lifecycle handling.
+For access to an existing repository without adopting its settings, use its short
+literal name as the collaborator's `repository` value. No Repository declaration is
+needed for access-only enrollment. For a repository created in the same apply, use
+`${projectRepository.name}` so Pulumi creates the repository before granting access.
+An existing collaborator grant can be adopted with its literal `options.import`
+ID (`repository-name:bot-login`). Remove that option after successful adoption.
 Open a PR, inspect the branch preview, merge into the configured apply branch,
 and approve the apply. This does not automatically enable auto-merge on every PR
 or create protection rules. No remote creation is claimed by the local tests.

@@ -143,8 +143,8 @@ def parse(doc):
             target = repositories[match[1]]
         else:
             target = repo_name(scalar(target))
-        if target not in repositories.values():
-            raise ValueError("Grant must target a declared repository")
+        # A literal target can enroll access to an existing repository without
+        # adopting its settings. Resource references must resolve above.
         if not bot or scalar(props.get("username")) != bot or scalar(props.get("permission")) != "push":
             raise ValueError("Only configured bot push grants supported")
         full = owner + "/" + target

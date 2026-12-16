@@ -5,7 +5,8 @@
 Edit root `Pulumi.yaml` variables and inventory as described in the README.
 `controlRepository` is always a short name; owner/full API routes are derived.
 The supported scope is a personal account, with at most one invitation-accepting
-bot. Grant targets must be declared repositories and use `push`. Scalar variables
+bot. Grant targets use `push` and can reference a declared repository or name an
+existing repository literally for access-only enrollment. Scalar variables
 may reference other scalar variables; interpolated strings, resource outputs and
 functions are not supported for mechanical identity/name metadata. General
 resource properties retain native Pulumi YAML expressions.

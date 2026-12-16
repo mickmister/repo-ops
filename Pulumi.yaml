@@ -208,3 +208,24 @@ resources:
     options:
       provider: ${github}
       protect: true
+  repoOpsAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: ${repoOpsRepository.name}
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+      # Adopt the existing grant. Remove import after the approved apply succeeds.
+      import: repo-ops:mickmister-agent
+  nixosPiholeApAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      # Access-only enrollment of an existing repository, not settings adoption.
+      repository: nixos-pihole-ap
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
