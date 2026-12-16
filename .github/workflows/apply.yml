@@ -35,6 +35,7 @@ jobs:
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --disable-pip-version-check --require-hashes -r requirements-validation.txt
+          bash scripts/fetch-validation.sh --schema-only
       - name: Recheck branch, command, current head and required inputs after approval
         env:
           PULUMI_COMMAND: ${{ needs.configuration.outputs.command }}

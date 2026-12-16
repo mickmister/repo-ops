@@ -8,6 +8,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import validate
+from compile_repositories import compile_program
+from provider_schema import load_schema
 
 
 class RepositoryAdoptionTests(unittest.TestCase):
@@ -20,7 +22,8 @@ class RepositoryAdoptionTests(unittest.TestCase):
                          {"pattern": "*"})
 
     def setUp(self):
-        self.resources = validate.load(ROOT / "Pulumi.yaml")["resources"]
+        self.resources = validate.yaml.load(compile_program(
+            (ROOT / "Pulumi.yaml").read_text(), load_schema()), Loader=validate.UniqueLoader)["resources"]
         self.repositories = {
             key: value for key, value in self.resources.items()
             if value["type"] == "github:index/repository:Repository"
@@ -51,8 +54,6 @@ class RepositoryAdoptionTests(unittest.TestCase):
         schema = json.loads((ROOT / ".cache/github-schema.json").read_text())
         inputs = set(schema["resources"]["github:index/repository:Repository"]["inputProperties"])
         for logical_id, resource in self.repositories.items():
-            if "ignoreChanges" not in resource["options"]:
-                continue
             with self.subTest(logical_id=logical_id):
                 ignored = resource["options"]["ignoreChanges"]
                 self.assertIsInstance(ignored, list)

@@ -21,6 +21,12 @@ mkdir -p "$work/bin" "$work/project" "$work/home"
 tar -xzf .cache/offline-cli.tar.gz -C "$work/bin" --strip-components=1 pulumi/pulumi pulumi/pulumi-language-yaml
 cp .cache/offline-provider.tar.gz "$work/provider.tar.gz"
 cp Pulumi.yaml "$work/project/Pulumi.yaml"
+mkdir -p "$work/project/scripts" "$work/project/.cache"
+cp scripts/compile_repositories.py scripts/deployment.py scripts/provider_schema.py "$work/project/scripts/"
+cp .cache/github-schema.json "$work/project/.cache/"
+# Test-only interpreter: local Python 3.11/PyYAML, not production's hashed
+# CPython 3.12 venv. The project still invokes exactly .venv/bin/python.
+python3 -m venv --without-pip --system-site-packages "$work/project/.venv"
 # Loopback only for engine/plugin RPC; namespaces must work, no network fallback.
 timeout 60 unshare -Urn bash -c '
   set -euo pipefail
@@ -34,6 +40,20 @@ timeout 60 unshare -Urn bash -c '
       "$root/bin/pulumi" "$@"
   }
   run version
-  run plugin install resource github 6.6.0 --file "$root/provider.tar.gz"
-  run install --no-dependencies
+  run plugin install resource github 6.6.0 --file "$root/provider.tar.gz" >"$root/plugin.log" 2>&1 || {
+    echo "Offline provider installation failed" >&2; exit 1;
+  }
+  # Older upstream compiler loaders may log the whole program. Keep all output
+  # temporary/private; emit only bounded fixed diagnostics, never those logs.
+  run install --no-dependencies >"$root/discovery.log" 2>&1 || {
+    echo "Native compiler package discovery failed" >&2; exit 1;
+  }
+  printf "%s" "invalid schema" > .cache/github-schema.json
+  if run install --no-dependencies >"$root/negative.log" 2>&1; then
+    echo "Native discovery bypassed failing compiler" >&2; exit 1
+  fi
+  grep -q "Repository YAML compilation failed" "$root/negative.log" || {
+    echo "Missing native compiler failure witness" >&2; exit 1;
+  }
+  echo "Pinned native compiler discovery passed; corrupt-schema fixture rejected."
 ' bash "$work"

@@ -2,8 +2,13 @@
 
 Native Pulumi YAML, the official pinned GitHub provider (`6.6.0`), and approval-gated
 GitHub Actions. **`Pulumi.yaml` is the only deployment/account/inventory source.**
-There is no resource generator, per-repository Python allowlist, or fixed inventory
-contract. Repository settings, including merge settings, are authoritative in YAML.
+There is no private resource DSL, per-repository Python allowlist, or fixed inventory
+contract. Repository settings are authoritative in YAML. A small native YAML compiler
+hook derives Repository `ignoreChanges` from the checksum-pinned provider schema:
+**only explicitly declared input properties are managed; all remaining inputs are
+ignored**. Add a property (for example `description` or `visibility`) to deliberately
+start managing it. Do not declare Repository `ignoreChanges` yourself; the compiler
+rejects it rather than overriding conflicting intent. Other resource types are unchanged.
 
 ## Fork once
 
@@ -47,7 +52,7 @@ Add a native Repository resource under root `resources`; copy
 [`examples/new-repository.yaml`](examples/new-repository.yaml) as a starting point.
 Choose a unique logical ID and actual name, **explicit initial visibility and
 initialization** (`autoInit`), and desired merge settings. New repositories must
-omit `import` and the legacy adoption `ignoreChanges` list. Keep
+omit `import` and any explicit `ignoreChanges` list. Keep
 `provider: ${github}` and `protect: true`.
 
 Optionally add a singular bot grant in the same file:
@@ -100,7 +105,19 @@ grants means no bot credentials or invitation API calls are needed.
 The shared strict loader resolves only scalar `${variable}` metadata and exact
 `${repositoryLogicalId.name}` grant targets. It rejects aliases, duplicate keys,
 malformed identities/refs, inconsistent providers and unsupported grants. It is
-not a Pulumi compiler: other property expressions remain native YAML.
+not a general expression interpreter: other property expressions remain native YAML.
+The separate native compiler only inserts options into the original source text,
+without evaluating or reserializing scalars/functions, then reparses and checks that
+only the intended options changed. Block mapping tags and unused anchors retain
+their original text; aliases remain unsupported. Typed validation uses the native
+runtime's scalar rules: plain `on`, `off` and dates are strings, `true`/`false` are
+booleans, and quoted booleans/numbers remain strings. Explicit scalar tags support
+only `!!str`; all others (including otherwise valid `!!bool`, `!!int`, `!!float`,
+`!!null` and `!!timestamp`) are deliberately refused before compiler output and
+by typed validation. Use untagged native values or quoted strings instead. This
+restriction does not affect block mapping `!!map` tags or unused anchors.
+It rejects duplicate keys,
+unknown Repository inputs and unsupported property-map shapes.
 
 ## Checks and qualifications
 
@@ -114,6 +131,17 @@ bash scripts/fetch-validation.sh
 bash -n scripts/*.sh
 git diff --check
 ```
+
+Direct Pulumi invocations use the same `runtime.name: yaml` / `options.compiler`
+hook as Actions; there is no generated `Main.yaml` to go stale. Install the venv
+and fetch the schema first (`bash scripts/fetch-validation.sh --schema-only` avoids
+actionlint). Missing/corrupt schema fails closed before provider operations.
+
+`bash scripts/offline-engine-smoke.sh` proves CLI 3.153.1 package discovery uses
+the real hook, then rejects a corrupt-schema fixture. It uses isolated HOME, empty
+credentials, and a loopback-only network namespace; no backend/state/resource calls.
+Its temporary `--system-site-packages --without-pip` venv uses locally available
+Python/PyYAML solely for this offline proof, not for production dependency setup.
 
 The requirements file targets CPython 3.12 / Ubuntu 24.04 x86_64. Schema validation
 and synthetic API tests do not prove remote permissions, resource creation, lock
