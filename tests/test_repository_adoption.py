@@ -27,11 +27,14 @@ class RepositoryAdoptionTests(unittest.TestCase):
         self.owned = {"name", "allowAutoMerge", "allowSquashMerge",
                       "allowMergeCommit", "allowRebaseMerge"}
 
-    def test_scope_tracks_every_managed_grant_and_self(self):
+    def test_scope_tracks_adopted_repositories_and_explicit_grant_only_stage(self):
         grants = {r["properties"]["repository"] for r in self.resources.values()
                   if r["type"] == "github:index/repositoryCollaborator:RepositoryCollaborator"}
         names = [r["properties"]["name"] for r in self.repositories.values()]
-        self.assertEqual(set(names), grants | {"repo-ops"})
+        # Access enrollment precedes a separate repository-settings adoption.
+        # Do not declare an existing Repository as a new resource to grant access.
+        self.assertEqual((grants | {"repo-ops"}) - set(names), {"nixos-pihole-ap"})
+        self.assertTrue(set(names) <= grants | {"repo-ops"})
         self.assertEqual(len(names), len(set(names)), "Duplicate repository adoption")
 
     def test_stable_ids_and_final_merge_policy_without_imports(self):

@@ -1,6 +1,6 @@
 name: repo-ops
 runtime: yaml
-description: Auto-merge and squash-only policy with three explicit collaborator grants.
+description: Auto-merge and squash-only policy with five explicit collaborator grants.
 resources:
   github:
     type: pulumi:providers:github
@@ -196,6 +196,26 @@ resources:
     type: github:index/repositoryCollaborator:RepositoryCollaborator
     properties:
       repository: workspace-nuggets
+      username: mickmister-agent
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+  repoOpsAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: repo-ops
+      username: mickmister-agent
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+      # Adopt the bot's existing access rather than send a new invitation.
+      import: repo-ops:mickmister-agent
+  nixosPiholeApAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: nixos-pihole-ap
       username: mickmister-agent
       permission: push
     options:

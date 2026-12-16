@@ -8,15 +8,25 @@ Sigstore integration, Pulumi Cloud, or Git-backed state.
 ## What runs today
 
 `Pulumi.yaml` registers a GitHub provider scoped to `mickmister`, pinned to
-**6.6.0**, three unchanged singular collaborator grants (`mickmister-agent` with
-`push` on `gh-agentic-workflows`, `github-ultimate`, and `workspace-nuggets`), and
-four protected native Repository resources: those three repositories plus `repo-ops`.
+**6.6.0**, five singular collaborator grants (`mickmister-agent` with
+`push` on `gh-agentic-workflows`, `github-ultimate`, `workspace-nuggets`, `repo-ops`,
+and `nixos-pihole-ap`), and
+four protected native Repository resources: `gh-agentic-workflows`, `github-ultimate`,
+`workspace-nuggets`, and `repo-ops`.
 The baseline import apply succeeded in [run 49497640599](https://github.com/mickmister/repo-ops/actions/runs/49497640599),
 with four imported resources and five unchanged resources. This update removes the import
 options and declares auto-merge and squash-only merging on all four repositories.
 Only `name` and four merge flags are owned; the other 29 pinned Repository inputs
 are explicitly ignored. No protection-policy or invitation acceptance resources
 are declared. Unrelated collaborators and repository settings are preserved.
+
+The access enrollment imports the bot's existing `repo-ops` grant as
+`repo-ops:mickmister-agent`. It requests a new `nixos-pihole-ap` grant for appliance
+development and GitHub publication. The owner approved MIT for the extension.
+Publication targets GitHub, not the Swamp extension store.
+This access-only enrollment leaves adoption of the existing `nixos-pihole-ap`
+repository configuration to a separate change. It declares no new Repository resource for that name.
+After the approved import succeeds, remove the self-grant's `import` option in a follow-up change.
 
 The requested final policy on **all repositories managed by this repo**, not all
 repositories owned by the GitHub account, is auto-merge enabled and squash only:
@@ -30,7 +40,7 @@ repository auto-merge capability, not automatic opt-in for every PR; existing
 no bypass or protection changes are included.
 A preview sends no invitations. A successful owner-approved apply is followed in
 that same job by a separate idempotent invitee acceptance pass (not a Pulumi resource).
-It accepts only the three explicit grants above, from `mickmister` to
+It accepts only the five explicit grants above, from `mickmister` to
 `mickmister-agent`, with API permission `write` (Pulumi `push`).
 Every branch push requests approval through the `repo-ops-admin` environment.
 Exact `refs/heads/main` runs `pulumi up --refresh`, then invitation acceptance
@@ -91,7 +101,7 @@ organization-style `triage`, `maintain`, or independent administrator roles.
 
 ## Layout and checks
 
-- `Pulumi.yaml`: pinned owner provider, four narrow repository merge policies, and three unchanged protected collaborator grants.
+- `Pulumi.yaml`: pinned owner provider, four narrow repository merge policies, and five protected collaborator grants.
 - `.github/workflows/validate.yml`: secretless PR checks, no preview or provider calls.
 - `.github/workflows/apply.yml`: owner-approved main apply plus isolated acceptance; non-main preview plus redacted PR reporting.
 - `scripts/accept_invitations.py`: stdlib-only bounded allowlist acceptance, bot identity and current-head checks.

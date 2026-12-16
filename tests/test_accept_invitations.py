@@ -227,6 +227,15 @@ class AcceptanceTests(unittest.TestCase):
 
 
 class StaticAcceptanceTests(unittest.TestCase):
+    def test_newly_enrolled_repositories_reject_nonwrite_invitations(self):
+        for repository in ("repo-ops", "nixos-pihole-ap"):
+            item = invitation()
+            item["repository"] = {"full_name": "mickmister/" + repository,
+                                  "owner": {"login": "mickmister"}}
+            self.assertTrue(invites.approved(item))
+            item["permissions"] = "admin"
+            self.assertFalse(invites.approved(item))
+
     def test_allowlist_matches_root_collaborator_declarations(self):
         resources = validate.load(ROOT / "Pulumi.yaml")["resources"]
         grants = [r["properties"] for r in resources.values()

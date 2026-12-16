@@ -12,6 +12,8 @@ ALLOWLIST = frozenset({
     "mickmister/gh-agentic-workflows",
     "mickmister/github-ultimate",
     "mickmister/workspace-nuggets",
+    "mickmister/repo-ops",
+    "mickmister/nixos-pihole-ap",
 })
 BOT = "mickmister-agent"
 BOT_ID = 369155458
