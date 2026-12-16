@@ -8,6 +8,8 @@ import subprocess
 import urllib.parse
 import urllib.request
 
+import deployment
+
 
 def require(env, key):
     value = env.get(key, "")
@@ -16,10 +18,11 @@ def require(env, key):
     return value
 
 
-def check_identity(env, dispatch_only=False):
+def check_identity(env, dispatch_only=False, require_token=True):
+    config = deployment.current()
     for key, expected in {
-        "GITHUB_REPOSITORY": "mickmister/repo-ops",
-        "GITHUB_REPOSITORY_OWNER": "mickmister",
+        "GITHUB_REPOSITORY": config.full_repository,
+        "GITHUB_REPOSITORY_OWNER": config.owner,
     }.items():
         if env.get(key) != expected:
             raise ValueError(f"Rejected {key}")
@@ -36,7 +39,8 @@ def check_identity(env, dispatch_only=False):
         raise ValueError("Rejected API endpoint")
     if not re.fullmatch(r"[0-9a-f]{40}", require(env, "GITHUB_SHA")):
         raise ValueError("Invalid commit SHA")
-    require(env, "GH_READ_TOKEN")
+    if require_token:
+        require(env, "GH_READ_TOKEN")
 
 
 def check_storage(env):
@@ -81,7 +85,7 @@ def check_storage(env):
 
 def check_inputs(env):
     check_identity(env)
-    expected = "up" if env["GITHUB_REF"] == "refs/heads/main" else "preview"
+    expected = "up" if env["GITHUB_REF"] == deployment.current().apply_ref else "preview"
     if env.get("PULUMI_COMMAND") != expected:
         raise ValueError("Rejected branch/command combination")
     check_storage(env)
@@ -101,7 +105,7 @@ def branch_ref(env):
 def branch_url(env):
     ref = branch_ref(env)
     # The singular ref endpoint returns one exact ref, not matching-refs results.
-    return ("https://api.github.com/repos/mickmister/repo-ops/git/ref/" +
+    return (deployment.current().api + "/git/ref/" +
             urllib.parse.quote(ref.removeprefix("refs/"), safe="/"))
 
 

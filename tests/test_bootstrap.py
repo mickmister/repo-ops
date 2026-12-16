@@ -12,11 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import bootstrap
 import validate
+import config_fixture
 import test_foundation
 
 
 class BootstrapTests(unittest.TestCase):
     def setUp(self):
+        config_fixture.install(self)
         fixture = test_foundation.GuardTests()
         fixture.setUp()
         self.env = dict(fixture.env, GITHUB_EVENT_NAME="workflow_dispatch", EVENT_DELETED="null",
@@ -206,12 +208,12 @@ class BootstrapStaticTests(unittest.TestCase):
                         validate.bootstrap_workflow(doc)
         for key in ("command", "stack-name", "upsert", "cloud-url"):
             doc = copy.deepcopy(original)
-            doc["jobs"]["initialize"]["steps"][1]["with"][key] = "unwanted"
+            doc["jobs"]["initialize"]["steps"][2]["with"][key] = "unwanted"
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate.bootstrap_workflow(doc)
         for key in ("GITHUB_TOKEN", "AGENT_GITHUB_PAT"):
             doc = copy.deepcopy(original)
-            doc["jobs"]["initialize"]["steps"][2]["env"][key] = "${{ secrets.REPO_OPS_PAT }}"
+            doc["jobs"]["initialize"]["steps"][3]["env"][key] = "${{ secrets.REPO_OPS_PAT }}"
             with self.assertRaises(ValueError):
                 validate.bootstrap_workflow(doc)
         for mutate in (lambda s: s.reverse(), lambda s: s.pop(), lambda s: s.append({"run": "pulumi up"})):
@@ -239,7 +241,7 @@ class BootstrapStaticTests(unittest.TestCase):
         self.assertIn("return;\n  }", main)
         self.assertIn("await pulumiCli.downloadCli(config.pulumiVersion);", main)
         doc = validate.load(ROOT / ".github/workflows/initialize-stack.yml")
-        self.assertEqual(doc["jobs"]["initialize"]["steps"][1]["with"], {"pulumi-version": "3.153.1"})
+        self.assertEqual(doc["jobs"]["initialize"]["steps"][2]["with"], {"pulumi-version": "3.153.1"})
 
 
 if __name__ == "__main__":

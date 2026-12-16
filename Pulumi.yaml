@@ -1,18 +1,25 @@
 name: repo-ops
 runtime: yaml
-description: Auto-merge and squash-only policy with three explicit collaborator grants.
+description: Declarative repository management and optional bot grants.
+variables:
+  deploymentOwner: mickmister
+  controlRepository: repo-ops
+  applyBranch: main
+  approvalEnvironment: repo-ops-admin
+  agentLogin: mickmister-agent
+  agentId: "369155458"
 resources:
   github:
     type: pulumi:providers:github
     options:
       version: 6.6.0
     properties:
-      owner: mickmister
+      owner: ${deploymentOwner}
   # Baseline imports completed before this merge-policy update.
   repoOpsRepository:
     type: github:index/repository:Repository
     properties:
-      name: repo-ops
+      name: ${controlRepository}
       allowAutoMerge: true
       allowSquashMerge: true
       allowMergeCommit: false
@@ -178,7 +185,7 @@ resources:
     type: github:index/repositoryCollaborator:RepositoryCollaborator
     properties:
       repository: gh-agentic-workflows
-      username: mickmister-agent
+      username: ${agentLogin}
       permission: push
     options:
       provider: ${github}
@@ -187,7 +194,7 @@ resources:
     type: github:index/repositoryCollaborator:RepositoryCollaborator
     properties:
       repository: github-ultimate
-      username: mickmister-agent
+      username: ${agentLogin}
       permission: push
     options:
       provider: ${github}
@@ -196,7 +203,7 @@ resources:
     type: github:index/repositoryCollaborator:RepositoryCollaborator
     properties:
       repository: workspace-nuggets
-      username: mickmister-agent
+      username: ${agentLogin}
       permission: push
     options:
       provider: ${github}

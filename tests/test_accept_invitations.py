@@ -12,24 +12,26 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import accept_invitations as invites
 import validate
+import config_fixture
 
 
 def invitation(id=1, **changes):
-    return dict(id=id, repository={"full_name": "mickmister/gh-agentic-workflows",
-                                  "owner": {"login": "mickmister"}},
-                inviter={"login": "mickmister"}, invitee={"login": invites.BOT},
+    return dict(id=id, repository={"full_name": "fork-owner/sample-a",
+                                  "owner": {"login": "fork-owner"}},
+                inviter={"login": "fork-owner"}, invitee={"login": config_fixture.BOT},
                 permissions="write", **changes)
 
 
 class AcceptanceTests(unittest.TestCase):
     def setUp(self):
-        self.env = dict(GITHUB_REPOSITORY="mickmister/repo-ops", GITHUB_REPOSITORY_OWNER="mickmister",
+        config_fixture.install(self)
+        self.env = dict(GITHUB_REPOSITORY="fork-owner/control-plane", GITHUB_REPOSITORY_OWNER="fork-owner",
                         GITHUB_REF="refs/heads/topic/deep", EVENT_DELETED="false", GITHUB_EVENT_NAME="push",
                         GITHUB_API_URL=invites.API, GITHUB_SHA="a" * 40,
                         GH_READ_TOKEN="read-secret", AGENT_GITHUB_PAT="bot-secret")
         self.items = [invitation()]
         self.calls = []
-        self.user = {"login": invites.BOT, "id": invites.BOT_ID}
+        self.user = {"login": config_fixture.BOT, "id": config_fixture.BOT_ID}
 
     def api(self, token, method, url, expected=200):
         self.calls.append((token, method, url, expected))
@@ -55,7 +57,7 @@ class AcceptanceTests(unittest.TestCase):
     def test_success_204_twice_noop_exact_paths_and_token_isolation(self):
         self.assertEqual(self.invoke(), 0)
         self.assertEqual([c[2:] for c in self.calls], [
-            (invites.API + "/repos/mickmister/repo-ops/git/ref/heads/topic/deep", 200),
+            (invites.API + "/repos/fork-owner/control-plane/git/ref/heads/topic/deep", 200),
             (invites.API + "/user", 200),
             (invites.API + "/user/repository_invitations?per_page=100&page=1", 200),
             (invites.API + "/user/repository_invitations/1", 204)])
@@ -97,8 +99,8 @@ class AcceptanceTests(unittest.TestCase):
                 self.assertIn(f"accepted={int(accepted)}", self.log.getvalue())
 
     def test_owner_or_wrong_bot_token_rejected(self):
-        for user in (None, {}, {"login": "mickmister", "id": 1},
-                     {"login": invites.BOT, "id": 1}, {"login": "other", "id": invites.BOT_ID}):
+        for user in (None, {}, {"login": "fork-owner", "id": 1},
+                     {"login": config_fixture.BOT, "id": 1}, {"login": "other", "id": config_fixture.BOT_ID}):
             self.user = user
             self.calls = []
             self.assertEqual(self.invoke(), 1)
@@ -113,13 +115,13 @@ class AcceptanceTests(unittest.TestCase):
     def test_filter_unrelated_null_malformed_expired_and_role(self):
         variants = [None, "private-inventory", {}, invitation()]
         for field in ("inviter", "invitee"):
-            for value in (None, {}, "mickmister", {"login": "wrong"}):
+            for value in (None, {}, "fork-owner", {"login": "wrong"}):
                 item = invitation()
                 item[field] = value
                 variants.append(item)
         for repo in (None, {}, {"full_name": "other/private"},
-                     {"full_name": "mickmister/gh-agentic-workflows", "owner": None},
-                     {"full_name": "mickmister/gh-agentic-workflows", "owner": {"login": "wrong"}}):
+                     {"full_name": "fork-owner/sample-a", "owner": None},
+                     {"full_name": "fork-owner/sample-a", "owner": {"login": "wrong"}}):
             item = invitation()
             item["repository"] = repo
             variants.append(item)
@@ -177,7 +179,7 @@ class AcceptanceTests(unittest.TestCase):
 
     def test_partial_acceptance_retains_success_count_and_retry_is_noop_for_completed(self):
         self.items = [invitation(1), invitation(2)]
-        self.items[1]["repository"]["full_name"] = "mickmister/github-ultimate"
+        self.items[1]["repository"]["full_name"] = "fork-owner/sample-b"
         def api(token, method, url, expected=200):
             if method == "PATCH" and url.endswith("/2"):
                 raise HTTPError(url, 404, "private disappearance race", {}, None)
@@ -227,59 +229,25 @@ class AcceptanceTests(unittest.TestCase):
 
 
 class StaticAcceptanceTests(unittest.TestCase):
-    def assert_grants_match_allowlist(self, resources, allowlist):
-        references = {"${" + key + ".name}": r["properties"]["name"]
-                      for key, r in resources.items()
-                      if r["type"] == "github:index/repository:Repository"}
-        grants = [r["properties"] for r in resources.values()
-                  if r["type"] == "github:index/repositoryCollaborator:RepositoryCollaborator"]
-        self.assertEqual(len(grants), len(allowlist))
-        self.assertEqual({"mickmister/" + references.get(r["repository"], r["repository"])
-                          for r in grants}, allowlist)
-        self.assertTrue(all(r["username"] == invites.BOT and r["permission"] == "push" for r in grants))
-
-    def test_allowlist_matches_root_collaborator_declarations(self):
-        resources = validate.load(ROOT / "Pulumi.yaml")["resources"]
-        self.assert_grants_match_allowlist(resources, invites.ALLOWLIST)
-
-    def test_new_repository_with_referenced_grant_and_literal_allowlist(self):
-        doc = validate.load(ROOT / "Pulumi.yaml")
-        doc["resources"].update(validate.load(ROOT / "examples/new-repository.yaml"))
-        doc["resources"]["newRepositoryExampleAgent"] = {
-            "type": "github:index/repositoryCollaborator:RepositoryCollaborator",
-            "properties": {"repository": "${newRepositoryExample.name}",
-                           "username": invites.BOT, "permission": "push"},
-            "options": {"provider": "${github}", "protect": "true"},
-        }
-        schema = json.loads((ROOT / ".cache/github-schema.json").read_text())
-        validate.project(doc, schema)
-        allowlist = invites.ALLOWLIST | {"mickmister/replace-with-new-repository-name"}
-        self.assert_grants_match_allowlist(doc["resources"], allowlist)
-        with self.assertRaises(AssertionError):
-            self.assert_grants_match_allowlist(doc["resources"], invites.ALLOWLIST)
-        doc["resources"]["newRepositoryExampleAgent"]["properties"]["repository"] = "${missingRepository.name}"
-        with self.assertRaises(AssertionError):
-            self.assert_grants_match_allowlist(doc["resources"], allowlist)
-
     def test_workflow_mutations(self):
         original = validate.load(ROOT / ".github/workflows/apply.yml")
         validate.workflow(original)
         mutations = [
-            lambda d: d["jobs"]["apply"]["steps"][4].update({"if": "always()"}),
-            lambda d: d["jobs"]["apply"]["steps"][4].update({"if": "failure()"}),
+            lambda d: d["jobs"]["apply"]["steps"][5].update({"if": "always()"}),
+            lambda d: d["jobs"]["apply"]["steps"][5].update({"if": "failure()"}),
             # A successful preview must never run acceptance or receive the bot PAT.
-            lambda d: d["jobs"]["apply"]["steps"][4].update({
+            lambda d: d["jobs"]["apply"]["steps"][5].update({
                 "if": "${{ success() && steps.pulumi.outcome == 'success' }}"}),
-            lambda d: d["jobs"]["apply"]["steps"][4].pop("if"),
-            lambda d: d["jobs"]["apply"]["steps"][4].update({"continue-on-error": "true"}),
+            lambda d: d["jobs"]["apply"]["steps"][5].pop("if"),
+            lambda d: d["jobs"]["apply"]["steps"][5].update({"continue-on-error": "true"}),
             lambda d: d["jobs"]["apply"].update(env={"GITHUB_TOKEN": "owner"}),
             lambda d: d.update(env={"PULUMI_BACKEND_URL": "storage"}),
             lambda d: d["jobs"]["apply"]["steps"].append({"run": "pulumi up"}),
         ]
         for key in ("REPO_OPS_PAT", "GITHUB_TOKEN", "PULUMI_BACKEND_URL", "AWS_SECRET_ACCESS_KEY", "PULUMI_CONFIG_PASSPHRASE"):
-            mutations.append(lambda d, key=key: d["jobs"]["apply"]["steps"][4]["env"].update({key: "forbidden"}))
-        for key in original["jobs"]["apply"]["steps"][4]["env"]:
-            mutations.append(lambda d, key=key: d["jobs"]["apply"]["steps"][4]["env"].update({key: "wrong"}))
+            mutations.append(lambda d, key=key: d["jobs"]["apply"]["steps"][5]["env"].update({key: "forbidden"}))
+        for key in original["jobs"]["apply"]["steps"][5]["env"]:
+            mutations.append(lambda d, key=key: d["jobs"]["apply"]["steps"][5]["env"].update({key: "wrong"}))
         for mutation in mutations:
             doc = copy.deepcopy(original)
             mutation(doc)

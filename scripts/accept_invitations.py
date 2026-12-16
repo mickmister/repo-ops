@@ -6,15 +6,9 @@ import sys
 import urllib.request
 
 import preflight
+import deployment
 
 API = "https://api.github.com"
-ALLOWLIST = frozenset({
-    "mickmister/gh-agentic-workflows",
-    "mickmister/github-ultimate",
-    "mickmister/workspace-nuggets",
-})
-BOT = "mickmister-agent"
-BOT_ID = 369155458
 MAX_PAGES = 10
 PAGE_SIZE = 100
 MAX_BODY = 2 * 1024 * 1024
@@ -46,18 +40,19 @@ def request(token, method, url, expected=200):
 
 
 def approved(invitation):
+    config = deployment.current()
     if not isinstance(invitation, dict):
         return False
     repo = invitation.get("repository")
-    if not isinstance(repo, dict) or repo.get("full_name") not in ALLOWLIST:
+    if not isinstance(repo, dict) or repo.get("full_name") not in config.grants:
         return False
     owner = repo.get("owner")
     inviter = invitation.get("inviter")
     invitee = invitation.get("invitee")
     return (
-        isinstance(owner, dict) and owner.get("login") == "mickmister" and
-        isinstance(inviter, dict) and inviter.get("login") == "mickmister" and
-        isinstance(invitee, dict) and invitee.get("login") == BOT and
+        isinstance(owner, dict) and owner.get("login") == config.owner and
+        isinstance(inviter, dict) and inviter.get("login") == config.owner and
+        isinstance(invitee, dict) and invitee.get("login") == config.bot and
         # The open-invitations list may omit this optional field.
         invitation.get("expired", False) is False and
         invitation.get("permissions") == "write" and
@@ -86,6 +81,10 @@ def accept(env, api=request):
     stage = "identity-head"
     accepted = 0
     try:
+        config = deployment.current()
+        if not config.grants:
+            print("No configured bot grants. No invitation API operation.")
+            return 0
         # Reuse identity/current exact head checks, NOT storage/owner preflight.
         preflight.check_head(
             env, lambda url: api(env["GH_READ_TOKEN"], "GET", url),
@@ -93,8 +92,8 @@ def accept(env, api=request):
         token = preflight.require(env, "AGENT_GITHUB_PAT")
         stage = "bot-auth"
         user = api(token, "GET", API + "/user")
-        if (not isinstance(user, dict) or user.get("login") != BOT or
-                type(user.get("id")) is not int or user["id"] != BOT_ID):
+        if (not isinstance(user, dict) or user.get("login") != config.bot or
+                type(user.get("id")) is not int or user["id"] != config.bot_id):
             raise ValueError("Rejected authenticated account")
         stage = "list"
         invitations = pending(token, api)

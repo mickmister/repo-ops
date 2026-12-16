@@ -12,7 +12,7 @@ import urllib.request
 
 import preflight
 
-API = "https://api.github.com/repos/mickmister/repo-ops"
+import deployment
 MARKER = "<!-- repo-ops-preview:v1 -->"
 BOT = "github-actions[bot]"
 CREDENTIAL_KEYS = (
@@ -125,7 +125,7 @@ def header(env):
     return (f"{MARKER}\n<!-- repo-ops-run:{run}:{attempt} -->\n"
               f"### Pulumi preview: {env['PREVIEW_OUTCOME']}\n\n"
               f"Commit: `{env['GITHUB_SHA']}`\n\n"
-              f"[Workflow run](https://github.com/mickmister/repo-ops/actions/runs/{run}/attempts/{attempt})\n\n")
+              f"[Workflow run](https://github.com/{deployment.current().full_repository}/actions/runs/{run}/attempts/{attempt})\n\n")
 
 
 def render(env):
@@ -172,7 +172,7 @@ class GitHub:
         self.token = token
 
     def __call__(self, method, url, body=None):
-        if not url.startswith(API + "/"):
+        if not url.startswith(deployment.current().api + "/"):
             raise ValueError("Rejected API destination")
         request = urllib.request.Request(url, method=method,
             data=None if body is None else json.dumps(body).encode(),
@@ -214,17 +214,19 @@ def stage(label):
 
 
 def publish(env, api):
+    config = deployment.current()
+    API = config.api
     with stage("identity"):
         identity = dict(env, GH_READ_TOKEN=env.get("GH_COMMENT_TOKEN", ""))
         preflight.check_identity(identity)
-        if env["GITHUB_REF"] == "refs/heads/main":
+        if env["GITHUB_REF"] == config.apply_ref:
             raise ValueError("Not a preview")
         header(env)  # Validate run identity/outcome before rendering.
     with stage("redaction"):
         body = render(env)
         assert_safe(body, env)  # Even the withheld notice must pass before API use.
     with stage("pr-lookup"):
-        query = urllib.parse.urlencode({"state": "open", "head": "mickmister:" + env["GITHUB_REF"][11:]})
+        query = urllib.parse.urlencode({"state": "open", "head": config.owner + ":" + env["GITHUB_REF"][11:]})
         prs = list(pages(api, API + "/pulls?" + query))
         matches = [pr for pr in prs if current_pr(pr, env)]
         if not matches:
