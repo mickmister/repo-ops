@@ -229,3 +229,56 @@ resources:
     options:
       provider: ${github}
       protect: true
+  fireactionsPoliciesRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: fireactions-policies
+      # Match the observed baseline for import. Apply merge policy after adoption.
+      allowAutoMerge: false
+      allowSquashMerge: true
+      allowMergeCommit: true
+      allowRebaseMerge: true
+    options:
+      provider: ${github}
+      protect: true
+      import: fireactions-policies
+      # Preserve every setting outside name and the merge flags during adoption.
+      ignoreChanges:
+        - allowUpdateBranch
+        - archiveOnDestroy
+        - archived
+        - autoInit
+        - defaultBranch
+        - deleteBranchOnMerge
+        - description
+        - gitignoreTemplate
+        - hasDiscussions
+        - hasDownloads
+        - hasIssues
+        - hasProjects
+        - hasWiki
+        - homepageUrl
+        - ignoreVulnerabilityAlertsDuringRead
+        - isTemplate
+        - licenseTemplate
+        - mergeCommitMessage
+        - mergeCommitTitle
+        - pages
+        - private
+        - securityAndAnalysis
+        - squashMergeCommitMessage
+        - squashMergeCommitTitle
+        - template
+        - topics
+        - visibility
+        - vulnerabilityAlerts
+        - webCommitSignoffRequired
+  fireactionsPoliciesAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: ${fireactionsPoliciesRepository.name}
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
