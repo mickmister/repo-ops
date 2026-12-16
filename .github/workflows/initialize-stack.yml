@@ -7,14 +7,19 @@ concurrency:
   group: repo-ops-admin-apply
   cancel-in-progress: false
 jobs:
+  configuration:
+    uses: ./.github/workflows/configuration.yml
+    permissions:
+      contents: read
   initialize:
+    needs: configuration
     name: Initialize empty stack only
     if: >-
-      github.repository == 'mickmister/repo-ops' &&
-      github.repository_owner == 'mickmister' &&
+      github.repository == needs.configuration.outputs.repository &&
+      github.repository_owner == needs.configuration.outputs.owner &&
       startsWith(github.ref, 'refs/heads/') &&
       github.event_name == 'workflow_dispatch'
-    environment: repo-ops-admin
+    environment: ${{ needs.configuration.outputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -23,6 +28,10 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       # Omitting command and stack-name selects install-only in this pinned action.
+      - name: Install checksum-pinned parser
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check --require-hashes -r requirements-validation.txt
       - name: Install pinned CLI only
         uses: pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58 # v6
         with:
@@ -38,4 +47,4 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
-        run: python3 scripts/bootstrap.py
+        run: .venv/bin/python scripts/bootstrap.py

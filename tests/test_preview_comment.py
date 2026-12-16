@@ -1,3 +1,4 @@
+import config_fixture
 import base64
 import contextlib
 import io
@@ -15,7 +16,7 @@ import preview_comment as report
 
 
 def environment():
-    return dict(GITHUB_REPOSITORY="mickmister/repo-ops", GITHUB_REPOSITORY_OWNER="mickmister",
+    return dict(GITHUB_REPOSITORY="fork-owner/control-plane", GITHUB_REPOSITORY_OWNER="fork-owner",
         GITHUB_REF="refs/heads/topic/新#100%", GITHUB_SHA="a" * 40,
         GITHUB_EVENT_NAME="push", EVENT_DELETED="false", GITHUB_API_URL="https://api.github.com",
         GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1", GH_COMMENT_TOKEN="workflow-token-xyz",
@@ -68,6 +69,9 @@ class FakeAPI:
 
 
 class ReportingTests(unittest.TestCase):
+    def setUp(self):
+        config_fixture.install(self)
+
     def test_redacts_raw_encoded_overlapping_and_multiline_values(self):
         env = environment()
         env["AWS_SECRET_ACCESS_KEY"] = env["AWS_ACCESS_KEY_ID"] + "-longer"
@@ -195,7 +199,7 @@ class ReportingTests(unittest.TestCase):
                         self.assertTrue(body.startswith(prefix))
                         self.assertIn(report.MARKER, prefix)
                         self.assertIn("<!-- repo-ops-run:123:1 -->", prefix)
-                        self.assertIn("/repo-ops/actions/runs/123/attempts/1", prefix)
+                        self.assertIn("/control-plane/actions/runs/123/attempts/1", prefix)
                         payload = body[len(prefix):]
                         for variant in variants:
                             self.assertNotIn(variant, payload)
@@ -293,8 +297,8 @@ class ReportingTests(unittest.TestCase):
         # JSON echo consumer. json.dumps models toJSON's scalar JSON contract.
         import validate
         workflow = validate.load(Path(__file__).resolve().parents[1] / ".github/workflows/apply.yml")
-        template = workflow["jobs"]["apply"]["steps"][3]["run"]
-        template = template.replace("python3 scripts/preview_comment.py", "python3 -c 'import sys,json; sys.stdout.write(json.load(sys.stdin))'")
+        template = workflow["jobs"]["apply"]["steps"][4]["run"]
+        template = template.replace(".venv/bin/python scripts/preview_comment.py", "python3 -c 'import sys,json; sys.stdout.write(json.load(sys.stdin))'")
         for value in ("", "x" * 300000, '\nREPO_OPS_PREVIEW_JSON\n$(exit 19) `exit 20` ${HOME} \\\n\"\'\r\n新\u2028end'):
             script = template.replace("${{ toJSON(steps.pulumi.outputs.output || '') }}", json.dumps(value, ensure_ascii=False))
             # Feed the generated script over stdin, never argv/env either.
@@ -351,9 +355,9 @@ class ReportingTests(unittest.TestCase):
                 env = dict(environment(), GITHUB_REF=ref)
                 api = FakeAPI(env)
                 self.assertIn("published", report.publish(env, api))
-                expected = urlencode({"state": "open", "head": "mickmister:" + env["GITHUB_REF"][11:]})
+                expected = urlencode({"state": "open", "head": "fork-owner:" + env["GITHUB_REF"][11:]})
                 self.assertIn(expected, api.calls[0][1])
-                self.assertEqual(api.writes()[0][0:2], ("POST", report.API + "/issues/42/comments"))
+                self.assertEqual(api.writes()[0][0:2], ("POST", config_fixture.API + "/issues/42/comments"))
 
     def test_no_pr_foreign_closed_wrong_branch_or_stale_sha(self):
         env = environment()
@@ -390,7 +394,7 @@ class ReportingTests(unittest.TestCase):
             api = FakeAPI(env)
             api.comments = [comment(user="other-bot"), old]
             report.publish(env, api)
-            self.assertEqual(api.writes()[0][0:2], ("POST", report.API + "/issues/42/comments"))
+            self.assertEqual(api.writes()[0][0:2], ("POST", config_fixture.API + "/issues/42/comments"))
         for newer in (comment(124), comment(123, 2)):
             api = FakeAPI(env)
             api.comments = [newer]
@@ -406,7 +410,7 @@ class ReportingTests(unittest.TestCase):
         def api(method, url):
             calls.append(url)
             return [{}] * 100 if url.endswith("&page=1") else [{"id": 2}]
-        self.assertEqual(len(list(report.pages(api, report.API + "/issues/42/comments"))), 101)
+        self.assertEqual(len(list(report.pages(api, config_fixture.API + "/issues/42/comments"))), 101)
         self.assertIn("page=2", calls[-1])
         env = environment()
         api = FakeAPI(env)
@@ -468,7 +472,7 @@ class ReportingTests(unittest.TestCase):
         response.__enter__.return_value.read.return_value = b'{}'
         with patch.object(report.urllib.request, "build_opener") as builder:
             builder.return_value.open.return_value = response
-            report.GitHub("workflow-token")("POST", report.API + "/issues/42/comments", {"body": "safe"})
+            report.GitHub("workflow-token")("POST", config_fixture.API + "/issues/42/comments", {"body": "safe"})
             request = builder.return_value.open.call_args.args[0]
             self.assertEqual(request.get_header("Authorization"), "Bearer workflow-token")
             self.assertEqual(json.loads(request.data), {"body": "safe"})

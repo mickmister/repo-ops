@@ -8,11 +8,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import preflight
 import validate
+import config_fixture
 
 
 class GuardTests(unittest.TestCase):
     def setUp(self):
-        self.env = dict(GITHUB_REPOSITORY="mickmister/repo-ops", GITHUB_REPOSITORY_OWNER="mickmister",
+        config_fixture.install(self)
+        self.env = dict(GITHUB_REPOSITORY="fork-owner/control-plane", GITHUB_REPOSITORY_OWNER="fork-owner",
                         GITHUB_REF="refs/heads/main", PULUMI_COMMAND="up", EVENT_DELETED="false", GITHUB_EVENT_NAME="push",
                         GITHUB_API_URL="https://api.github.com", GITHUB_SHA="a" * 40,
                         PULUMI_BACKEND_URL=("s3://repo-ops-state/private/repo-ops?region=auto&"
@@ -38,7 +40,7 @@ class GuardTests(unittest.TestCase):
         env = dict(self.env, GITHUB_REF="refs/heads/topic/新#100%", PULUMI_COMMAND="preview")
         urls = []
         preflight.check_head(env, lambda url: urls.append(url) or self.head(env))
-        self.assertEqual(urls, ["https://api.github.com/repos/mickmister/repo-ops/git/ref/heads/topic/%E6%96%B0%23100%25"])
+        self.assertEqual(urls, ["https://api.github.com/repos/fork-owner/control-plane/git/ref/heads/topic/%E6%96%B0%23100%25"])
 
     def test_ref_command_and_deletion_rejections(self):
         for ref in ("refs/tags/main", "refs/pull/1/head", "refs/heads/", "refs/heads/a..b",
@@ -179,24 +181,24 @@ class StaticTests(unittest.TestCase):
             lambda d: d["jobs"]["apply"].update({"if": "true"}),
             lambda d: d["jobs"]["apply"]["steps"][0]["with"].update({"persist-credentials": "true"}),
             lambda d: d["jobs"]["apply"]["steps"][0]["with"].update(ref="${{ github.ref }}"),
-            lambda d: d["jobs"]["apply"]["steps"][1].update(run="echo bypass"),
-            lambda d: d["jobs"]["apply"]["steps"][2]["with"].update(upsert="true"),
-            lambda d: d["jobs"]["apply"]["steps"][2].update(uses="pulumi/actions@main"),
-            lambda d: d["jobs"]["apply"]["steps"][1]["env"].update(R2_ACCOUNT_ID="other"),
-            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(AWS_REGION="us-east-1"),
-            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(PULUMI_BACKEND_URL="s3://other/state"),
-            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(AWS_ACCESS_KEY_ID="wrong"),
+            lambda d: d["jobs"]["apply"]["steps"][2].update(run="echo bypass"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["with"].update(upsert="true"),
+            lambda d: d["jobs"]["apply"]["steps"][3].update(uses="pulumi/actions@main"),
+            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(R2_ACCOUNT_ID="other"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["env"].update(AWS_REGION="us-east-1"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["env"].update(PULUMI_BACKEND_URL="s3://other/state"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["env"].update(AWS_ACCESS_KEY_ID="wrong"),
             lambda d: d["on"]["push"].update(branches=["*"]),
             lambda d: d["on"].update(workflow_dispatch={"inputs": {"mode": {"default": "up"}}}),
-            lambda d: d["jobs"]["apply"]["steps"][1]["env"].update(EVENT_DELETED="false"),
-            lambda d: d["jobs"]["apply"]["steps"][3].update({"if": "always()"}),
-            lambda d: d["jobs"]["apply"]["steps"][3].update({"continue-on-error": "true"}),
-            lambda d: d["jobs"]["apply"]["steps"][3]["env"].update(GH_COMMENT_TOKEN="${{ secrets.REPO_OPS_PAT }}"),
-            lambda d: d["jobs"]["apply"]["steps"][3]["env"].pop("PULUMI_STACK"),
-            lambda d: d["jobs"]["apply"]["steps"][3].update(run="echo $PREVIEW_OUTPUT"),
-            lambda d: d["jobs"]["apply"]["steps"][3]["env"].update(PREVIEW_OUTPUT="${{ steps.pulumi.outputs.output }}"),
-            lambda d: d["jobs"]["apply"]["steps"][3].update(run="python3 scripts/preview_comment.py <<EOF\n${{ steps.pulumi.outputs.output }}\nEOF\n"),
-            lambda d: d["jobs"]["apply"]["steps"][2]["with"].update({"suppress-outputs": "false"}),
+            lambda d: d["jobs"]["apply"]["steps"][2]["env"].update(EVENT_DELETED="false"),
+            lambda d: d["jobs"]["apply"]["steps"][4].update({"if": "always()"}),
+            lambda d: d["jobs"]["apply"]["steps"][4].update({"continue-on-error": "true"}),
+            lambda d: d["jobs"]["apply"]["steps"][4]["env"].update(GH_COMMENT_TOKEN="${{ secrets.REPO_OPS_PAT }}"),
+            lambda d: d["jobs"]["apply"]["steps"][4]["env"].pop("PULUMI_STACK"),
+            lambda d: d["jobs"]["apply"]["steps"][4].update(run="echo $PREVIEW_OUTPUT"),
+            lambda d: d["jobs"]["apply"]["steps"][4]["env"].update(PREVIEW_OUTPUT="${{ steps.pulumi.outputs.output }}"),
+            lambda d: d["jobs"]["apply"]["steps"][4].update(run="python3 scripts/preview_comment.py <<EOF\n${{ steps.pulumi.outputs.output }}\nEOF\n"),
+            lambda d: d["jobs"]["apply"]["steps"][3]["with"].update({"suppress-outputs": "false"}),
             lambda d: d["permissions"].update({"issues": "write"}),
         ]
         for mutation in mutations:
@@ -210,14 +212,14 @@ class StaticTests(unittest.TestCase):
         def rejected(doc):
             with self.assertRaises(ValueError):
                 validate.workflow(doc)
-        for index in (1, 2):
+        for index in (2, 3):
             for field, value in (("if", "always()"), ("if", "failure()"), ("if", "true"),
                                  ("continue-on-error", "true")):
                 doc = copy.deepcopy(original)
                 doc["jobs"]["apply"]["steps"][index][field] = value
                 with self.subTest(index=index, field=field, value=value):
                     rejected(doc)
-        for index, field in ((1, "env"), (2, "env"), (2, "with"), (3, "env")):
+        for index, field in ((2, "env"), (3, "env"), (3, "with"), (4, "env")):
             source = original["jobs"]["apply"]["steps"][index][field]
             for key, value in source.items():
                 if "secrets." not in value and key not in ("GH_READ_TOKEN", "GH_COMMENT_TOKEN"):
@@ -235,7 +237,7 @@ class StaticTests(unittest.TestCase):
                 rejected(doc)
         for command in ("up", "preview", "${{ inputs.mode }}",
                         "${{ github.ref_name == 'main' && 'up' || 'preview' }}"):
-            for index, field, key in ((1, "env", "PULUMI_COMMAND"), (2, "with", "command")):
+            for index, field, key in ((2, "env", "PULUMI_COMMAND"), (3, "with", "command")):
                 doc = copy.deepcopy(original)
                 doc["jobs"]["apply"]["steps"][index][field][key] = command
                 with self.subTest(command=command, index=index):
@@ -271,7 +273,7 @@ class StaticTests(unittest.TestCase):
         validate.project(original, schema)
         # Even false/empty inputs must be omitted for personal repositories.
         for key, value in (("restrictDismissals", "true"), ("restrictDismissals", "false"),
-                           ("dismissalRestrictions", ["/mickmister"]), ("dismissalRestrictions", [])):
+                           ("dismissalRestrictions", ["/fork-owner"]), ("dismissalRestrictions", [])):
             doc = copy.deepcopy(original)
             doc["resources"]["main"]["properties"]["requiredPullRequestReviews"][0][key] = value
             with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "organization-only"):

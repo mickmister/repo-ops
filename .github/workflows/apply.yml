@@ -10,15 +10,20 @@ concurrency:
   group: repo-ops-admin-apply
   cancel-in-progress: false
 jobs:
+  configuration:
+    uses: ./.github/workflows/configuration.yml
+    permissions:
+      contents: read
   apply:
-    name: ${{ github.ref == 'refs/heads/main' && 'Apply main' || 'Preview branch' }}
+    needs: configuration
+    name: ${{ needs.configuration.outputs.command == 'up' && 'Apply configured branch' || 'Preview branch' }}
     if: >-
-      github.repository == 'mickmister/repo-ops' &&
-      github.repository_owner == 'mickmister' &&
+      github.repository == needs.configuration.outputs.repository &&
+      github.repository_owner == needs.configuration.outputs.owner &&
       startsWith(github.ref, 'refs/heads/') &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'push' && github.event.deleted == false))
-    environment: repo-ops-admin
+    environment: ${{ needs.configuration.outputs.environment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -26,9 +31,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Install checksum-pinned parser
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check --require-hashes -r requirements-validation.txt
       - name: Recheck branch, command, current head and required inputs after approval
         env:
-          PULUMI_COMMAND: ${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}
+          PULUMI_COMMAND: ${{ needs.configuration.outputs.command }}
           EVENT_DELETED: ${{ toJSON(github.event.deleted) }}
           GH_READ_TOKEN: ${{ github.token }}
           PULUMI_BACKEND_URL: ${{ secrets.PULUMI_BACKEND_URL }}
@@ -39,12 +48,12 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
           GITHUB_TOKEN: ${{ secrets.REPO_OPS_PAT }}
-        run: python3 scripts/preflight.py
-      - name: Preview branch or apply main to existing stack
+        run: .venv/bin/python scripts/preflight.py
+      - name: Preview branch or apply configured branch to existing stack
         id: pulumi
         uses: pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58 # v6
         with:
-          command: ${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}
+          command: ${{ needs.configuration.outputs.command }}
           pulumi-version: 3.153.1
           cloud-url: ${{ secrets.PULUMI_BACKEND_URL }}
           stack-name: ${{ secrets.PULUMI_STACK }}
@@ -63,10 +72,10 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.STATE_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.STATE_SECRET_ACCESS_KEY }}
           GITHUB_TOKEN: ${{ secrets.REPO_OPS_PAT }}
-          GITHUB_OWNER: mickmister
+          GITHUB_OWNER: ${{ needs.configuration.outputs.owner }}
           PULUMI_SKIP_UPDATE_CHECK: 'true'
       - name: Post redacted preview to the current branch PR
-        if: ${{ !cancelled() && github.ref != 'refs/heads/main' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure') }}
+        if: ${{ !cancelled() && needs.configuration.outputs.command == 'preview' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure') }}
         env:
           GH_COMMENT_TOKEN: ${{ github.token }}
           PREVIEW_OUTCOME: ${{ steps.pulumi.outcome }}
@@ -81,13 +90,13 @@ jobs:
         # JSON string data cannot contain literal newlines/delimiter lines. The
         # quoted heredoc disables shell expansion; stdout never enters argv/env.
         run: |
-          python3 scripts/preview_comment.py <<'REPO_OPS_PREVIEW_JSON'
+          .venv/bin/python scripts/preview_comment.py <<'REPO_OPS_PREVIEW_JSON'
           ${{ toJSON(steps.pulumi.outputs.output || '') }}
           REPO_OPS_PREVIEW_JSON
       - name: Accept approved bot invitations after successful apply
-        if: ${{ success() && github.ref == 'refs/heads/main' && steps.pulumi.outcome == 'success' }}
+        if: ${{ success() && needs.configuration.outputs.command == 'up' && needs.configuration.outputs.has_grants == 'true' && steps.pulumi.outcome == 'success' }}
         env:
           AGENT_GITHUB_PAT: ${{ secrets.AGENT_GITHUB_PAT }}
           GH_READ_TOKEN: ${{ github.token }}
           EVENT_DELETED: ${{ toJSON(github.event.deleted) }}
-        run: python3 scripts/accept_invitations.py
+        run: .venv/bin/python scripts/accept_invitations.py

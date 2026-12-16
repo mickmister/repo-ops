@@ -13,28 +13,8 @@ CHECKOUT = "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"
 PULUMI = "pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58"
 
 
-class UniqueLoader(yaml.BaseLoader):
-    def compose_node(self, parent, index):
-        if self.check_event(yaml.AliasEvent):
-            raise ValueError("YAML aliases are not supported by the Pulumi YAML runtime")
-        return super().compose_node(parent, index)
-
-
-def mapping(loader, node):
-    result = {}
-    for key, value in node.value:
-        k = loader.construct_object(key)
-        if k in result:
-            raise ValueError("Duplicate YAML key")
-        result[k] = loader.construct_object(value)
-    return result
-
-
-UniqueLoader.add_constructor("tag:yaml.org,2002:map", mapping)
-
-
-def load(path):
-    return yaml.load(Path(path).read_text(), Loader=UniqueLoader)
+from deployment import UniqueLoader, load
+import deployment
 
 
 def need(condition, message):
@@ -43,7 +23,11 @@ def need(condition, message):
 
 
 def schema_value(value, spec, schema):
+    # Native Pulumi evaluates expressions. Only mechanical metadata in deployment.py
+    # is statically resolved; intrinsic calls elsewhere are not Python policy.
     if isinstance(value, str) and "${" in value:
+        return
+    if isinstance(value, dict) and len(value) == 1 and next(iter(value)).startswith("fn::"):
         return
     if "$ref" in spec:
         name = spec["$ref"].removeprefix("#/types/")
@@ -71,7 +55,7 @@ def schema_value(value, spec, schema):
 
 def project(doc, schema):
     need(doc["runtime"] == "yaml", "Native YAML required")
-    need(not set(doc) - {"name", "runtime", "description", "config", "resources"}, "Unsupported project field")
+    need(not set(doc) - {"name", "runtime", "description", "config", "variables", "resources"}, "Unsupported project field")
     for name, resource in doc["resources"].items():
         need(not set(resource) - {"type", "options", "properties"}, "Unknown YAML resource field")
         options = resource.get("options", {})
@@ -84,7 +68,7 @@ def project(doc, schema):
         for k, v in props.items():
             schema_value(v, spec["inputProperties"][k], schema)
         if token == "pulumi:providers:github":
-            need(options.get("version") == "6.6.0" and props.get("owner") == "mickmister", "Provider scope/pin")
+            need(options.get("version") == "6.6.0" and isinstance(props.get("owner"), str), "Provider scope/pin")
         else:
             need(options.get("protect") == "true" and options.get("provider") == "${github}", "Protect and explicit provider required")
         if "repositoryCollaborator" in token:
@@ -101,28 +85,31 @@ def workflow(doc):
     need(doc["on"]["workflow_dispatch"] == "", "No dispatch mode inputs")
     need(doc["permissions"] == {"contents": "read", "pull-requests": "write"}, "Minimal reporting token")
     need(doc["concurrency"] == {"group": "repo-ops-admin-apply", "cancel-in-progress": "false"}, "Serial non-cancelling Pulumi operations")
-    need(set(doc["jobs"]) == {"apply"}, "Unexpected privileged job")
+    need(set(doc["jobs"]) == {"configuration", "apply"}, "Unexpected privileged job")
     job = doc["jobs"]["apply"]
-    need(job["environment"] == "repo-ops-admin", "Missing environment")
+    need(job["environment"] == "${{ needs.configuration.outputs.environment }}", "Missing environment")
     guard = " ".join(job["if"].split())
-    need(guard == "github.repository == 'mickmister/repo-ops' && github.repository_owner == 'mickmister' && startsWith(github.ref, 'refs/heads/') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.deleted == false))", "Job guard changed")
-    routing = "${{ github.ref == 'refs/heads/main' && 'up' || 'preview' }}"
-    need(job["name"] == "${{ github.ref == 'refs/heads/main' && 'Apply main' || 'Preview branch' }}", "Clear operation display")
+    need(guard == "github.repository == needs.configuration.outputs.repository && github.repository_owner == needs.configuration.outputs.owner && startsWith(github.ref, 'refs/heads/') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.deleted == false))", "Job guard changed")
+    routing = "${{ needs.configuration.outputs.command }}"
+    need(job["name"] == "${{ needs.configuration.outputs.command == 'up' && 'Apply configured branch' || 'Preview branch' }}", "Clear operation display")
     need(job["timeout-minutes"] == "30", "Bounded timeout")
     steps = job["steps"]
     need(set(doc) == {"name", "on", "permissions", "concurrency", "jobs"}, "Unexpected workflow field")
-    need(set(job) == {"name", "if", "environment", "runs-on", "timeout-minutes", "steps"}, "Unexpected job field")
+    need(set(job) == {"name", "if", "environment", "runs-on", "timeout-minutes", "steps", "needs"}, "Unexpected job field")
     need(job["runs-on"] == "ubuntu-24.04", "Runner changed")
-    need(len(steps) == 5, "Unexpected privileged steps")
-    checkout, preflight, action, report, acceptance = steps
+    need(len(steps) == 6, "Unexpected privileged steps")
+    checkout, parser, preflight, action, report, acceptance = steps
+    configuration_job(doc)
+    need(parser == parser_step(), "Pinned runtime parser required")
+    need(job["needs"] == "configuration", "Configuration must precede secrets")
     need(acceptance == dict(acceptance_step("Accept approved bot invitations after successful apply"),
-         **{"if": "${{ success() && github.ref == 'refs/heads/main' && steps.pulumi.outcome == 'success' }}"}),
+         **{"if": "${{ success() && needs.configuration.outputs.command == 'up' && needs.configuration.outputs.has_grants == 'true' && steps.pulumi.outcome == 'success' }}"}),
          "Exact main-only success-dependent isolated acceptance required")
     need(checkout == {"uses": CHECKOUT, "with": {"ref": "${{ github.sha }}", "persist-credentials": "false"}}, "Checkout safety")
     # No conditions or continue-on-error: implicit success() blocks the action on failure.
     need(set(preflight) == {"name", "env", "run"}, "Unexpected preflight field")
     need(set(action) == {"name", "id", "env", "uses", "with"} and action["id"] == "pulumi", "Unexpected action field")
-    need(preflight["run"] == "python3 scripts/preflight.py", "Mandatory post-approval preflight")
+    need(preflight["run"] == ".venv/bin/python scripts/preflight.py", "Mandatory post-approval preflight")
     common_env = {
         "PULUMI_BACKEND_URL": "${{ secrets.PULUMI_BACKEND_URL }}",
         "R2_ACCOUNT_ID": "${{ secrets.R2_ACCOUNT_ID }}",
@@ -138,15 +125,15 @@ def workflow(doc):
          "Exact preflight secret wiring required")
     need(action["uses"] == PULUMI, "Official action pin")
     need(action["with"] == {"command": routing, "pulumi-version": "3.153.1", "cloud-url": "${{ secrets.PULUMI_BACKEND_URL }}", "stack-name": "${{ secrets.PULUMI_STACK }}", "upsert": "false", "refresh": "true", "diff": "true", "color": "never", "suppress-outputs": "true", "comment-on-pr": "false", "comment-on-summary": "false"}, "Fail-closed apply options")
-    need(action["env"] == dict(common_env, GITHUB_OWNER="mickmister", PULUMI_SKIP_UPDATE_CHECK="true"), "Exact action secret wiring required")
+    need(action["env"] == dict(common_env, GITHUB_OWNER="${{ needs.configuration.outputs.owner }}", PULUMI_SKIP_UPDATE_CHECK="true"), "Exact action secret wiring required")
     report_env = {k: v for k, v in common_env.items() if k not in ("GITHUB_TOKEN", "AWS_REGION")}
     report_env.update(
         GH_COMMENT_TOKEN="${{ github.token }}", PREVIEW_OUTCOME="${{ steps.pulumi.outcome }}",
         EVENT_DELETED="${{ toJSON(github.event.deleted) }}",
         REDACT_REPO_OPS_PAT="${{ secrets.REPO_OPS_PAT }}", PULUMI_STACK="${{ secrets.PULUMI_STACK }}")
     need(set(report) == {"name", "if", "env", "run"}, "Unexpected reporting field")
-    need(report["if"] == "${{ !cancelled() && github.ref != 'refs/heads/main' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure') }}", "Exact nonmain preview reporting guard required")
-    report_run = ("python3 scripts/preview_comment.py <<'REPO_OPS_PREVIEW_JSON'\n"
+    need(report["if"] == "${{ !cancelled() && needs.configuration.outputs.command == 'preview' && (steps.pulumi.outcome == 'success' || steps.pulumi.outcome == 'failure') }}", "Exact nonmain preview reporting guard required")
+    report_run = (".venv/bin/python scripts/preview_comment.py <<'REPO_OPS_PREVIEW_JSON'\n"
                   "${{ toJSON(steps.pulumi.outputs.output || '') }}\nREPO_OPS_PREVIEW_JSON\n")
     need(report["env"] == report_env and report["run"] == report_run, "Exact isolated JSON-stdin reporting wiring required")
 
@@ -156,7 +143,42 @@ def acceptance_step(name):
         "AGENT_GITHUB_PAT": "${{ secrets.AGENT_GITHUB_PAT }}",
         "GH_READ_TOKEN": "${{ github.token }}",
         "EVENT_DELETED": "${{ toJSON(github.event.deleted) }}",
-    }, "run": "python3 scripts/accept_invitations.py"}
+    }, "run": ".venv/bin/python scripts/accept_invitations.py"}
+
+
+def parser_step():
+    return {"name": "Install checksum-pinned parser", "run":
+            "python3 -m venv .venv\n.venv/bin/pip install --disable-pip-version-check --require-hashes -r requirements-validation.txt\n"}
+
+
+def configuration_call():
+    return {"uses": "./.github/workflows/configuration.yml", "permissions": {"contents": "read"}}
+
+
+def configuration_job(doc):
+    need(doc["jobs"]["configuration"] == configuration_call(), "Secretless configuration job required")
+
+
+def public_configuration_workflow(doc):
+    fields = ("owner", "repository", "branch", "environment", "command", "has_grants")
+    expected = {
+        "name": "Read public deployment configuration",
+        "on": {"workflow_call": {"outputs": {
+            key: {"value": "${{ jobs.configuration.outputs." + key + " }}"} for key in fields}}},
+        "permissions": {"contents": "read"},
+        "jobs": {"configuration": {
+            "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
+            "outputs": {key: "${{ steps.config.outputs." + key + " }}" for key in fields},
+            "steps": [
+                {"uses": CHECKOUT, "with": {"ref": "${{ github.sha }}", "persist-credentials": "false"}},
+                parser_step(),
+                {"name": "Validate public configuration and event identity", "id": "config",
+                 "env": {"EVENT_DELETED": "${{ toJSON(github.event.deleted) }}"},
+                 "run": ".venv/bin/python scripts/deployment.py"},
+            ],
+        }},
+    }
+    need(doc == expected, "Secretless public configuration workflow changed")
 
 
 def bootstrap_workflow(doc):
@@ -176,20 +198,22 @@ def bootstrap_workflow(doc):
         "name": "Initialize stack", "on": {"workflow_dispatch": ""},
         "permissions": {"contents": "read"},
         "concurrency": {"group": "repo-ops-admin-apply", "cancel-in-progress": "false"},
-        "jobs": {"initialize": {
+        "jobs": {"configuration": configuration_call(), "initialize": {
+            "needs": "configuration",
             "name": "Initialize empty stack only",
-            "if": ("github.repository == 'mickmister/repo-ops' && "
-                   "github.repository_owner == 'mickmister' && "
+            "if": ("github.repository == needs.configuration.outputs.repository && "
+                   "github.repository_owner == needs.configuration.outputs.owner && "
                    "startsWith(github.ref, 'refs/heads/') && "
                    "github.event_name == 'workflow_dispatch'"),
-            "environment": "repo-ops-admin", "runs-on": "ubuntu-24.04",
+            "environment": "${{ needs.configuration.outputs.environment }}", "runs-on": "ubuntu-24.04",
             "timeout-minutes": "10",
             "steps": [
                 {"uses": CHECKOUT, "with": {"ref": "${{ github.sha }}", "persist-credentials": "false"}},
+                parser_step(),
                 {"name": "Install pinned CLI only", "uses": PULUMI,
                  "with": {"pulumi-version": "3.153.1"}},
                 {"name": "Validate current branch and initialize empty stack only",
-                 "env": storage, "run": "python3 scripts/bootstrap.py"},
+                 "env": storage, "run": ".venv/bin/python scripts/bootstrap.py"},
             ],
         }},
     }
@@ -202,10 +226,12 @@ def main():
     raw = (ROOT / ".cache/github-schema.json").read_bytes()
     need(hashlib.sha256(raw).hexdigest() == SCHEMA_SHA256, "Run scripts/fetch-validation.sh for pinned provider schema")
     schema = json.loads(raw)
+    deployment.check_codeowners(deployment.parse(load(ROOT / "Pulumi.yaml")))
     project(load(ROOT / "Pulumi.yaml"), schema)
     project(load(ROOT / "examples/disposable/Pulumi.yaml"), schema)
     workflow(load(ROOT / ".github/workflows/apply.yml"))
     bootstrap_workflow(load(ROOT / ".github/workflows/initialize-stack.yml"))
+    public_configuration_workflow(load(ROOT / ".github/workflows/configuration.yml"))
     print("Bounded native-YAML/provider-schema and workflow checks passed.")
 
 
