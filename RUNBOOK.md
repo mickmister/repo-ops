@@ -57,7 +57,7 @@ shown in README if bot access is needed. This automatically updates invitation
 eligibility without editing a Python list.
 
 For **adoption**, establish the existing identity privately and deliberately use
-a native `options.import` on the Repository declaration. Preview and approve an
+a native `options.import` on the Repository declaration. Preview and approve a
 matching baseline before changing settings; remove the import option only after
 successful adoption. With pinned CLI 3.153.1, adopting an existing repository
 requires two applies **if the desired declared inputs differ from the existing
@@ -74,11 +74,9 @@ public pinned schema (`bash scripts/fetch-validation.sh --schema-only`) before
 direct Pulumi use; Actions does this before native calls. There is no generated
 program file or workflow-only transformation.
 
-The current pending fireactions adoption keeps observed baseline merge flags
-and its import; merge-policy changes are a later approved step. The former repoOps
-grant import also remains until its actual adoption succeeds. Existing adopted
-resources retain exactly their prior ignored-input boundary after compilation;
-this change does not reset visibility, initialization or descriptions. Never reuse
+Existing adopted resources retain their ignored-input boundary after compilation
+unless their declared properties change. Merely enabling the compiler does not
+reset visibility, initialization or descriptions. Never reuse
 another deployment's state. Logical IDs, names, provider pin and protection stay
 stable unless a separate reviewed change intentionally modifies them.
 

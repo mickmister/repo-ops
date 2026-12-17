@@ -115,15 +115,16 @@ resources:
     type: github:index/repository:Repository
     properties:
       name: fireactions-policies
-      # Match the observed baseline for import. Apply merge policy after adoption.
-      allowAutoMerge: false
+      visibility: public
+      autoInit: true
+      archiveOnDestroy: true
+      allowAutoMerge: true
       allowSquashMerge: true
-      allowMergeCommit: true
-      allowRebaseMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
     options:
       provider: ${github}
       protect: true
-      import: fireactions-policies
   fireactionsPoliciesAgentCollaborator:
     type: github:index/repositoryCollaborator:RepositoryCollaborator
     properties:
