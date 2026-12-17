@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Bounded offline checks for this foundation, NOT a general Pulumi compiler."""
 import copy
-import hashlib
 import json
 from pathlib import Path
 import sys
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_SHA256 = "85f5eeb018214e5253adf1d48e4508044ae8324cc83243b77a593c6134ca4d73"
+from provider_schema import load_schema
+from native_scalars import load_native
+from compile_repositories import RUNTIME, compile_program
 CHECKOUT = "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683"
 PULUMI = "pulumi/actions@8582a9e8cc630786854029b4e09281acd6794b58"
 
@@ -22,7 +23,7 @@ def need(condition, message):
         raise ValueError(message)
 
 
-def schema_value(value, spec, schema):
+def schema_value(value, spec, schema, typed=False):
     # Native Pulumi evaluates expressions. Only mechanical metadata in deployment.py
     # is statically resolved; intrinsic calls elsewhere are not Python policy.
     if isinstance(value, str) and "${" in value:
@@ -40,21 +41,23 @@ def schema_value(value, spec, schema):
         need(not set(value) - set(props), "Unknown nested provider property")
         need(set(spec.get("required", [])) <= set(value), "Missing nested required property")
         for k, v in value.items():
-            schema_value(v, props[k], schema)
+            schema_value(v, props[k], schema, typed)
     elif kind == "array":
         need(isinstance(value, list), "Expected array")
         for v in value:
-            schema_value(v, spec["items"], schema)
+            schema_value(v, spec["items"], schema, typed)
     elif kind == "boolean":
-        need(value in ("true", "false"), "Expected boolean")
+        need(type(value) is bool if typed else value in ("true", "false"), "Expected boolean")
     elif kind in ("integer", "number"):
+        if typed:
+            need(type(value) in (int, float), "Expected number")
         float(value)
     elif kind == "string":
         need(isinstance(value, str), "Expected string")
 
 
-def project(doc, schema):
-    need(doc["runtime"] == "yaml", "Native YAML required")
+def project(doc, schema, typed=False):
+    need(doc["runtime"] in ("yaml", RUNTIME), "Native YAML required")
     need(not set(doc) - {"name", "runtime", "description", "config", "variables", "resources"}, "Unsupported project field")
     for name, resource in doc["resources"].items():
         need(not set(resource) - {"type", "options", "properties"}, "Unknown YAML resource field")
@@ -66,11 +69,11 @@ def project(doc, schema):
         need(not set(props) - set(spec["inputProperties"]), "Unknown provider input")
         need(set(spec.get("requiredInputs", [])) <= set(props), "Missing required provider input")
         for k, v in props.items():
-            schema_value(v, spec["inputProperties"][k], schema)
+            schema_value(v, spec["inputProperties"][k], schema, typed)
         if token == "pulumi:providers:github":
             need(options.get("version") == "6.6.0" and isinstance(props.get("owner"), str), "Provider scope/pin")
         else:
-            need(options.get("protect") == "true" and options.get("provider") == "${github}", "Protect and explicit provider required")
+            need(options.get("protect") in (True, "true") and options.get("provider") == "${github}", "Protect and explicit provider required")
         if "repositoryCollaborator" in token:
             need(props.get("permission") == "push", "Personal collaborator must use push")
         if token == "github:index/branchProtection:BranchProtection":
@@ -100,7 +103,7 @@ def workflow(doc):
     need(len(steps) == 6, "Unexpected privileged steps")
     checkout, parser, preflight, action, report, acceptance = steps
     configuration_job(doc)
-    need(parser == parser_step(), "Pinned runtime parser required")
+    need(parser == parser_step(schema=True), "Pinned runtime compiler dependencies required")
     need(job["needs"] == "configuration", "Configuration must precede secrets")
     need(acceptance == dict(acceptance_step("Accept approved bot invitations after successful apply"),
          **{"if": "${{ success() && needs.configuration.outputs.command == 'up' && needs.configuration.outputs.has_grants == 'true' && steps.pulumi.outcome == 'success' }}"}),
@@ -146,9 +149,10 @@ def acceptance_step(name):
     }, "run": ".venv/bin/python scripts/accept_invitations.py"}
 
 
-def parser_step():
+def parser_step(schema=False):
     return {"name": "Install checksum-pinned parser", "run":
-            "python3 -m venv .venv\n.venv/bin/pip install --disable-pip-version-check --require-hashes -r requirements-validation.txt\n"}
+            "python3 -m venv .venv\n.venv/bin/pip install --disable-pip-version-check --require-hashes -r requirements-validation.txt\n"
+            + ("bash scripts/fetch-validation.sh --schema-only\n" if schema else "")}
 
 
 def configuration_call():
@@ -223,11 +227,15 @@ def bootstrap_workflow(doc):
 
 
 def main():
-    raw = (ROOT / ".cache/github-schema.json").read_bytes()
-    need(hashlib.sha256(raw).hexdigest() == SCHEMA_SHA256, "Run scripts/fetch-validation.sh for pinned provider schema")
-    schema = json.loads(raw)
-    deployment.check_codeowners(deployment.parse(load(ROOT / "Pulumi.yaml")))
-    project(load(ROOT / "Pulumi.yaml"), schema)
+    schema = load_schema()
+    source = load(ROOT / "Pulumi.yaml")
+    need(source["runtime"] == RUNTIME, "Exact native YAML compiler hook required")
+    deployment.check_codeowners(deployment.parse(source))
+    compiled = compile_program((ROOT / "Pulumi.yaml").read_text(), schema)
+    project(yaml.load(compiled, Loader=UniqueLoader), schema)
+    # Check actual emitted scalar types too; metadata's BaseLoader cannot
+    # distinguish an explicit quoted boolean from a boolean scalar.
+    project(load_native(compiled), schema, typed=True)
     project(load(ROOT / "examples/disposable/Pulumi.yaml"), schema)
     workflow(load(ROOT / ".github/workflows/apply.yml"))
     bootstrap_workflow(load(ROOT / ".github/workflows/initialize-stack.yml"))

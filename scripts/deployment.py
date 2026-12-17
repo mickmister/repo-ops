@@ -34,6 +34,19 @@ def mapping(loader, node):
 UniqueLoader.add_constructor("tag:yaml.org,2002:map", mapping)
 
 
+class SupportedTagLoader(UniqueLoader):
+    """Program parsing supports explicit !!str only on scalar nodes.
+
+    Inspect events before resolution so implicit native scalars are unaffected.
+    Mapping tags/unused anchors are not scalar tags and remain supported.
+    """
+    def compose_node(self, parent, index):
+        event = self.peek_event()
+        if isinstance(event, yaml.ScalarEvent) and event.tag not in (None, 'tag:yaml.org,2002:str'):
+            raise ValueError('Unsupported explicit scalar tag; only !!str is supported')
+        return super().compose_node(parent, index)
+
+
 def load(path):
     return yaml.load(Path(path).read_text(), Loader=UniqueLoader)
 

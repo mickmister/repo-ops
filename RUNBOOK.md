@@ -51,20 +51,34 @@ Never initialize/move/copy state as part of an inventory edit.
 
 For a **new repository**, add a Repository declaration to `Pulumi.yaml`, using
 `examples/new-repository.yaml`. Set actual name, initial visibility and `autoInit`
-explicitly. Keep provider/protect, omit import and adoption ignore paths, and
+explicitly. Keep provider/protect, omit import and explicit ignore paths, and
 choose desired repository settings. Add the optional collaborator declaration
 shown in README if bot access is needed. This automatically updates invitation
 eligibility without editing a Python list.
 
 For **adoption**, establish the existing identity privately and deliberately use
-a native `options.import` on the Repository declaration. Preview and approve an
-import-only baseline before changing settings; remove the import option after
-adoption. Never reuse another deployment's state. Existing adopted resources
-retain their explicit legacy `ignoreChanges` boundary; this refactor does not
-expand ownership or reset visibility, initialization, descriptions, or other
-ignored inputs. Do not copy that boundary onto a new repository by accident.
-Existing logical IDs, names, provider pin, protection and ignore behavior must
-remain stable unless a separate reviewed change intentionally modifies them.
+a native `options.import` on the Repository declaration. Preview and approve a
+matching baseline before changing settings; remove the import option only after
+successful adoption. With pinned CLI 3.153.1, adopting an existing repository
+requires two applies **if the desired declared inputs differ from the existing
+values**: first import matching values, then change them. A matching import or a
+new creation does not inherently require two applies.
+
+Every Repository manages exactly its explicitly declared properties. The native
+YAML compiler derives the sorted complement of pinned provider inputs as
+`ignoreChanges`; do not list ignored fields in source. To deliberately manage
+another setting, add it under `properties` and review the preview. Unknown inputs,
+explicit Repository `ignoreChanges`, aliases, duplicate keys and unsupported
+property-map shapes fail closed. Install the hashed parser venv and fetch the
+public pinned schema (`bash scripts/fetch-validation.sh --schema-only`) before
+direct Pulumi use; Actions does this before native calls. There is no generated
+program file or workflow-only transformation.
+
+Existing adopted resources retain their ignored-input boundary after compilation
+unless their declared properties change. Merely enabling the compiler does not
+reset visibility, initialization or descriptions. Never reuse
+another deployment's state. Logical IDs, names, provider pin and protection stay
+stable unless a separate reviewed change intentionally modifies them.
 
 Open a PR. A push on any non-apply branch runs a preview after environment
 approval; only a fresh same-repository PR receives a redacted preview comment.

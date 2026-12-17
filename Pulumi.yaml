@@ -1,5 +1,8 @@
 name: repo-ops
-runtime: yaml
+runtime:
+  name: yaml
+  options:
+    compiler: .venv/bin/python scripts/compile_repositories.py
 description: Declarative repository management and optional bot grants.
 variables:
   deploymentOwner: mickmister
@@ -27,37 +30,6 @@ resources:
     options:
       provider: ${github}
       protect: true
-      # Own only name and the four merge flags; preserve every other pinned input.
-      ignoreChanges:
-        - allowUpdateBranch
-        - archiveOnDestroy
-        - archived
-        - autoInit
-        - defaultBranch
-        - deleteBranchOnMerge
-        - description
-        - gitignoreTemplate
-        - hasDiscussions
-        - hasDownloads
-        - hasIssues
-        - hasProjects
-        - hasWiki
-        - homepageUrl
-        - ignoreVulnerabilityAlertsDuringRead
-        - isTemplate
-        - licenseTemplate
-        - mergeCommitMessage
-        - mergeCommitTitle
-        - pages
-        - private
-        - securityAndAnalysis
-        - squashMergeCommitMessage
-        - squashMergeCommitTitle
-        - template
-        - topics
-        - visibility
-        - vulnerabilityAlerts
-        - webCommitSignoffRequired
   ghAgenticWorkflowsRepository:
     type: github:index/repository:Repository
     properties:
@@ -69,36 +41,6 @@ resources:
     options:
       provider: ${github}
       protect: true
-      ignoreChanges:
-        - allowUpdateBranch
-        - archiveOnDestroy
-        - archived
-        - autoInit
-        - defaultBranch
-        - deleteBranchOnMerge
-        - description
-        - gitignoreTemplate
-        - hasDiscussions
-        - hasDownloads
-        - hasIssues
-        - hasProjects
-        - hasWiki
-        - homepageUrl
-        - ignoreVulnerabilityAlertsDuringRead
-        - isTemplate
-        - licenseTemplate
-        - mergeCommitMessage
-        - mergeCommitTitle
-        - pages
-        - private
-        - securityAndAnalysis
-        - squashMergeCommitMessage
-        - squashMergeCommitTitle
-        - template
-        - topics
-        - visibility
-        - vulnerabilityAlerts
-        - webCommitSignoffRequired
   githubUltimateRepository:
     type: github:index/repository:Repository
     properties:
@@ -110,36 +52,6 @@ resources:
     options:
       provider: ${github}
       protect: true
-      ignoreChanges:
-        - allowUpdateBranch
-        - archiveOnDestroy
-        - archived
-        - autoInit
-        - defaultBranch
-        - deleteBranchOnMerge
-        - description
-        - gitignoreTemplate
-        - hasDiscussions
-        - hasDownloads
-        - hasIssues
-        - hasProjects
-        - hasWiki
-        - homepageUrl
-        - ignoreVulnerabilityAlertsDuringRead
-        - isTemplate
-        - licenseTemplate
-        - mergeCommitMessage
-        - mergeCommitTitle
-        - pages
-        - private
-        - securityAndAnalysis
-        - squashMergeCommitMessage
-        - squashMergeCommitTitle
-        - template
-        - topics
-        - visibility
-        - vulnerabilityAlerts
-        - webCommitSignoffRequired
   workspaceNuggetsRepository:
     type: github:index/repository:Repository
     properties:
@@ -151,36 +63,6 @@ resources:
     options:
       provider: ${github}
       protect: true
-      ignoreChanges:
-        - allowUpdateBranch
-        - archiveOnDestroy
-        - archived
-        - autoInit
-        - defaultBranch
-        - deleteBranchOnMerge
-        - description
-        - gitignoreTemplate
-        - hasDiscussions
-        - hasDownloads
-        - hasIssues
-        - hasProjects
-        - hasWiki
-        - homepageUrl
-        - ignoreVulnerabilityAlertsDuringRead
-        - isTemplate
-        - licenseTemplate
-        - mergeCommitMessage
-        - mergeCommitTitle
-        - pages
-        - private
-        - securityAndAnalysis
-        - squashMergeCommitMessage
-        - squashMergeCommitTitle
-        - template
-        - topics
-        - visibility
-        - vulnerabilityAlerts
-        - webCommitSignoffRequired
   ghAgenticWorkflowsAgentCollaborator:
     type: github:index/repositoryCollaborator:RepositoryCollaborator
     properties:
@@ -224,6 +106,29 @@ resources:
     properties:
       # Access-only enrollment of an existing repository, not settings adoption.
       repository: nixos-pihole-ap
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+  fireactionsPoliciesRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: fireactions-policies
+      visibility: public
+      autoInit: true
+      archiveOnDestroy: true
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+  fireactionsPoliciesAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: ${fireactionsPoliciesRepository.name}
       username: ${agentLogin}
       permission: push
     options:
