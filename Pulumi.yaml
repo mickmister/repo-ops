@@ -1,0 +1,152 @@
+name: repo-ops
+runtime:
+  name: yaml
+  options:
+    compiler: .venv/bin/python scripts/compile_repositories.py
+description: Declarative repository management and optional bot grants.
+variables:
+  deploymentOwner: mickmister
+  controlRepository: repo-ops
+  applyBranch: main
+  approvalEnvironment: repo-ops-admin
+  agentLogin: mickmister-agent
+  agentId: "369155458"
+resources:
+  cliProxyAPIRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: CLIProxyAPI
+      visibility: public
+      # Keep empty so the original router-for-me/CLIProxyAPI history can be
+      # pushed without reconciling an unrelated initialization commit.
+      autoInit: false
+      archiveOnDestroy: true
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+  github:
+    type: pulumi:providers:github
+    options:
+      version: 6.6.0
+    properties:
+      owner: ${deploymentOwner}
+  # Baseline imports completed before this merge-policy update.
+  repoOpsRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: ${controlRepository}
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+  ghAgenticWorkflowsRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: gh-agentic-workflows
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+  githubUltimateRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: github-ultimate
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+  workspaceNuggetsRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: workspace-nuggets
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+  ghAgenticWorkflowsAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: gh-agentic-workflows
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+  githubUltimateAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: github-ultimate
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+  workspaceNuggetsAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: workspace-nuggets
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+  repoOpsAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: ${repoOpsRepository.name}
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+      # Adopt the existing grant. Remove import after the approved apply succeeds.
+      import: repo-ops:mickmister-agent
+  nixosPiholeApAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      # Access-only enrollment of an existing repository, not settings adoption.
+      repository: nixos-pihole-ap
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
+  fireactionsPoliciesRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: fireactions-policies
+      visibility: public
+      autoInit: true
+      archiveOnDestroy: true
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+  fireactionsPoliciesAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: ${fireactionsPoliciesRepository.name}
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
