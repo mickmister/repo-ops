@@ -12,6 +12,22 @@ variables:
   agentLogin: mickmister-agent
   agentId: "369155458"
 resources:
+  cliProxyAPIRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: CLIProxyAPI
+      visibility: public
+      # Keep empty so the original router-for-me/CLIProxyAPI history can be
+      # pushed without reconciling an unrelated initialization commit.
+      autoInit: false
+      archiveOnDestroy: true
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
   github:
     type: pulumi:providers:github
     options:
