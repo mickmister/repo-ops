@@ -28,6 +28,15 @@ resources:
     options:
       provider: ${github}
       protect: true
+  cliProxyAPIAgentCollaborator:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: ${cliProxyAPIRepository.name}
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
   github:
     type: pulumi:providers:github
     options:
