@@ -1,0 +1,3 @@
+# Generated from deploymentOwner in Pulumi.yaml; do not edit directly.
+# Regenerate: .venv/bin/python scripts/deployment.py --render-codeowners
+* @mickmister
