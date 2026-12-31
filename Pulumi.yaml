@@ -12,6 +12,29 @@ variables:
   agentLogin: mickmister-agent
   agentId: "369155458"
 resources:
+  alohakDeploymentRepository:
+    type: github:index/repository:Repository
+    properties:
+      name: alohak-deployment
+      visibility: private
+      autoInit: true
+      archiveOnDestroy: true
+      allowAutoMerge: true
+      allowSquashMerge: true
+      allowMergeCommit: false
+      allowRebaseMerge: false
+    options:
+      provider: ${github}
+      protect: true
+  alohakDeploymentAgent:
+    type: github:index/repositoryCollaborator:RepositoryCollaborator
+    properties:
+      repository: ${alohakDeploymentRepository.name}
+      username: ${agentLogin}
+      permission: push
+    options:
+      provider: ${github}
+      protect: true
   cliProxyAPIRepository:
     type: github:index/repository:Repository
     properties:
