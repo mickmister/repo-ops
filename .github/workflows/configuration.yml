@@ -1,0 +1,43 @@
+name: Read public deployment configuration
+on:
+  workflow_call:
+    outputs:
+      owner:
+        value: ${{ jobs.configuration.outputs.owner }}
+      repository:
+        value: ${{ jobs.configuration.outputs.repository }}
+      branch:
+        value: ${{ jobs.configuration.outputs.branch }}
+      environment:
+        value: ${{ jobs.configuration.outputs.environment }}
+      command:
+        value: ${{ jobs.configuration.outputs.command }}
+      has_grants:
+        value: ${{ jobs.configuration.outputs.has_grants }}
+permissions:
+  contents: read
+jobs:
+  configuration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      owner: ${{ steps.config.outputs.owner }}
+      repository: ${{ steps.config.outputs.repository }}
+      branch: ${{ steps.config.outputs.branch }}
+      environment: ${{ steps.config.outputs.environment }}
+      command: ${{ steps.config.outputs.command }}
+      has_grants: ${{ steps.config.outputs.has_grants }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install checksum-pinned parser
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check --require-hashes -r requirements-validation.txt
+      - name: Validate public configuration and event identity
+        id: config
+        env:
+          EVENT_DELETED: ${{ toJSON(github.event.deleted) }}
+        run: .venv/bin/python scripts/deployment.py

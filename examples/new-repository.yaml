@@ -1,0 +1,16 @@
+# Copy this entry under resources in the root Pulumi.yaml.
+# Replace both the logical ID and repository name before submitting a PR.
+newRepositoryExample:
+  type: github:index/repository:Repository
+  properties:
+    name: replace-with-new-repository-name
+    visibility: private
+    autoInit: true
+    archiveOnDestroy: true
+    allowAutoMerge: true
+    allowSquashMerge: true
+    allowMergeCommit: false
+    allowRebaseMerge: false
+  options:
+    provider: ${github}
+    protect: true
